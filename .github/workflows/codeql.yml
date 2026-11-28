@@ -11,13 +11,13 @@ on:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
 
     permissions:
       security-events: write
-      packages: read
       actions: read
       contents: read
+      packages: read
 
     strategy:
       fail-fast: false
@@ -47,7 +47,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -55,29 +55,21 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
-      - name: Install Android SDK Components
-        if: matrix.language == 'java-kotlin'
-        uses: android-actions/setup-android@v3
-
-      - name: Install NDK
+      - name: Install Android NDK
         if: matrix.language == 'java-kotlin'
         shell: bash
         run: |
           yes | sdkmanager --licenses || true
-
-          sdkmanager \
-            "platform-tools" \
-            "build-tools;35.0.0" \
-            "platforms;android-35" \
-            "cmake;3.22.1" \
-            "ndk;27.0.12077973"
+          sdkmanager "platform-tools"
+          sdkmanager "cmake;3.22.1"
+          sdkmanager "ndk;27.0.12077973"
 
       - name: Build Android Project
         if: matrix.language == 'java-kotlin'
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :androidApp:assembleDebug --stacktrace --no-daemon
+          ./gradlew assembleDebug --stacktrace --no-daemon
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4

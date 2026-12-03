@@ -84,6 +84,7 @@ next-swc-new.node
 *.pem
 *.key
 *.keystore
+*.jks
 
 # Crash / debug / analysis artifacts (never commit these)
 hs_err_pid*.log

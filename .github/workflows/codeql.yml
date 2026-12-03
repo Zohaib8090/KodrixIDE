@@ -41,6 +41,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          lfs: ${{ matrix.language == 'java-kotlin' }}
 
       - name: Set up JDK 17
         if: matrix.language == 'java-kotlin'
@@ -55,21 +57,31 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
-      - name: Install Android NDK
+      # Same SDK setup as android-apk.yml: sdkmanager is not on PATH by default
+      # on ubuntu-latest, so locate it inside the preinstalled Android SDK.
+      - name: Add Android cmdline-tools to PATH
         if: matrix.language == 'java-kotlin'
         shell: bash
         run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platform-tools"
-          sdkmanager "cmake;3.22.1"
-          sdkmanager "ndk;27.0.12077973"
+          SDKMANAGER_PATH=$(find "$ANDROID_HOME" -type f -name sdkmanager | sort -V | tail -n1)
+          echo "$(dirname "$SDKMANAGER_PATH")" >> "$GITHUB_PATH"
+
+      - name: Accept Android SDK licenses
+        if: matrix.language == 'java-kotlin'
+        shell: bash
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Install NDK + CMake
+        if: matrix.language == 'java-kotlin'
+        shell: bash
+        run: sdkmanager --install "ndk;30.0.14904198" "cmake;3.22.1"
 
       - name: Build Android Project
         if: matrix.language == 'java-kotlin'
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace --no-daemon
+          ./gradlew :androidApp:assembleDebug --no-daemon --stacktrace
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4

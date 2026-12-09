@@ -54,6 +54,8 @@ object VersionChecker {
         context: Context,
         args: List<String> = listOf("--version"),
         extraEnv: Map<String, String> = emptyMap(),
+        /** The runtime's install dir, when the binary is not directly under its bin/. */
+        installDir: File? = null,
     ): VerifiedVersion =
         withContext(Dispatchers.IO) {
             val binary = File(binaryPath)
@@ -73,10 +75,10 @@ object VersionChecker {
                 val process = if (com.kodrix.zohaib.runtime.RuntimeExec.isAppData(context, binary)) {
                     // Downloaded runtime: Android won't exec it directly, so start it the
                     // same way its terminal wrapper does (via the system linker).
-                    val installDir = binary.parentFile?.parentFile ?: binary.parentFile!!
+                    val prefix = installDir ?: binary.parentFile?.parentFile ?: binary.parentFile!!
                     val argv = com.kodrix.zohaib.runtime.RuntimeExec.command(context, binary, args)
                     ProcessBuilder(argv).redirectErrorStream(true).apply {
-                        environment().putAll(com.kodrix.zohaib.runtime.RuntimeExec.environment(context, installDir, binary, extraEnv))
+                        environment().putAll(com.kodrix.zohaib.runtime.RuntimeExec.environment(context, prefix, binary, extraEnv))
                     }.start()
                 } else {
                     // Bundled binary in nativeLibraryDir. Android's linker ignores

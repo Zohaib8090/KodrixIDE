@@ -318,6 +318,7 @@ class BinaryManager(private val context: Context) {
             val activeVer  = getActiveVersion(toolName) ?: return@forEach
             val installDir = File(versionsDir, "$toolName/$activeVer")
             if (!installDir.isDirectory) return@forEach
+            ensureClangConfig(installDir)
             val manifest = RuntimeManifest.readFrom(installDir)
             configs.add(WrapperManager.ToolWrapperConfig(
                 toolName       = toolName,
@@ -374,6 +375,32 @@ class BinaryManager(private val context: Context) {
         else   -> listOf(WrapperManager.WrapperSpec(tool, "symlink", "bin/$tool"))
     }
 
+    /**
+     * Termux's clang looks for headers and libraries at `<its bin>/../../usr`, which only
+     * exists in Termux's own layout. Point it at this install through a config file
+     * (clang reads `<name>.cfg` next to the binary) and a tiny sysroot whose `usr` is the
+     * install itself. Safe to repeat.
+     */
+    private fun ensureClangConfig(installDir: File) {
+        val bin = File(installDir, "bin")
+        if (!File(bin, "clang").exists()) return
+        try {
+            val sysroot = File(installDir, ".sysroot").apply { mkdirs() }
+            val usr = File(sysroot, "usr")
+            if (!java.nio.file.Files.isSymbolicLink(usr.toPath())) {
+                android.system.Os.symlink("..", usr.absolutePath)
+            }
+            val cfg = "--sysroot=${sysroot.absolutePath}\n"
+            listOf("clang", "clang++", "clang-21", "clang++-21", "cc", "c++", "clang-cpp", "clang-cl",
+                "aarch64-linux-android-clang", "aarch64-linux-android-clang++").forEach { name ->
+                val f = File(bin, "$name.cfg")
+                if (!f.exists() || f.readText() != cfg) f.writeText(cfg)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not set up the clang sysroot in ${installDir.name}: ${e.message}")
+        }
+    }
+
     private fun buildDefaultEnv(tool: String, installDir: File): Map<String, String> = when (tool) {
         "node" -> mapOf("NODE_PATH" to "${installDir.absolutePath}/lib/node_modules")
         "python" -> mapOf("PYTHONHOME" to installDir.absolutePath)
@@ -419,6 +446,18 @@ class BinaryManager(private val context: Context) {
         // Languages built into the app fill in whatever the online registry doesn't list,
         // so everything keeps working with no registry at all.
         BuiltinCatalog.tools.forEach { (id, obj) -> if (id !in tools) tools[id] = obj }
+        // Packages a language needs but Termux doesn't list as dependencies, added even when
+        // the online registry entry (which replaces the built-in one) doesn't mention them.
+        BuiltinCatalog.extraPackages.forEach { (id, extra) ->
+            val versions = tools[id]?.optJSONArray("versions") ?: return@forEach
+            for (i in 0 until versions.length()) {
+                val v = versions.optJSONObject(i) ?: continue
+                if (v.optString("source") != "termux") continue
+                val pkgs = v.optJSONArray("packages") ?: continue
+                val have = pkgs.toStringList().toMutableSet()
+                extra.filter { have.add(it) }.forEach { pkgs.put(it) }
+            }
+        }
         registryTools = tools
         root.optJSONObject("_config")?.optJSONArray("termuxMirrors").toStringList()
             .takeIf { it.isNotEmpty() }?.let { termuxMirrors = (it + TermuxRepo.DEFAULT_MIRRORS).distinct() }
@@ -760,7 +799,7 @@ class BinaryManager(private val context: Context) {
         }
         return VersionChecker.check(
             tool, expectedVersion = installDir.name, binaryPath = binary.absolutePath, context = context,
-            args = args, extraEnv = manifest?.env ?: emptyMap(),
+            args = args, extraEnv = manifest?.env ?: emptyMap(), installDir = installDir,
         )
     }
 
@@ -929,6 +968,7 @@ class BinaryManager(private val context: Context) {
                             }
                         }
                         TermuxRepo.rewriteShebangs(finalDir)
+                        ensureClangConfig(finalDir)
                         return@withContext pkgs.map { "${it.name}=${it.version}" }
                     } catch (e: Exception) {
                         Log.w(TAG, "[$tool] Termux install via $mirror failed: ${e.message}")

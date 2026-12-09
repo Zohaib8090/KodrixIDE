@@ -140,14 +140,17 @@ object BuiltinCatalog {
         "displayName": "Java (OpenJDK 21)", "category": "Compiler", "icon": "java.png",
         "description": "java, javac and jshell. Runs in the terminal; no autocomplete server is available for Android yet. Large download.",
         "languages": { "java": "java" },
-        "binaries": ["java", "javac", "jar", "jshell"],
+        "binaries": ["java=../lib/jvm/java-21-openjdk/bin/java", "javac=../lib/jvm/java-21-openjdk/bin/javac", "jar=../lib/jvm/java-21-openjdk/bin/jar", "jshell=../lib/jvm/java-21-openjdk/bin/jshell"],
+        "env": { "JAVA_HOME": "%install%/lib/jvm/java-21-openjdk" },
+        "verify": { "command": ["%install%/lib/jvm/java-21-openjdk/bin/java", "-version"] },
         "versions": [ { "packages": ["openjdk-21"] } ]
       },
       "kotlin": {
         "displayName": "Kotlin", "category": "Compiler", "icon": "kotlin.png",
         "description": "Kotlin compiler (needs Java, installed with it). Runs in the terminal; no autocomplete server is available for Android yet.",
         "languages": { "kt": "kotlin", "kts": "kotlin" },
-        "binaries": ["kotlin", "kotlinc", "java", "javac"],
+        "binaries": ["kotlin", "kotlinc", "java=../lib/jvm/java-21-openjdk/bin/java", "javac=../lib/jvm/java-21-openjdk/bin/javac"],
+        "env": { "JAVA_HOME": "%install%/lib/jvm/java-21-openjdk" },
         "versions": [ { "packages": ["kotlin"] } ]
       },
       "perl": {
@@ -216,6 +219,17 @@ object BuiltinCatalog {
       }
     }
     """
+
+    /** Packages that must come along with a language although Termux doesn't list them as
+     *  dependencies: lua54 needs readline's library, kotlinc is a bash script, and these
+     *  compilers call clang to build and link. */
+    val extraPackages: Map<String, List<String>> = mapOf(
+        "lua" to listOf("readline"),
+        "kotlin" to listOf("bash"),
+        "haskell" to listOf("clang", "ndk-sysroot"),
+        "nim" to listOf("clang", "ndk-sysroot"),
+        "crystal" to listOf("clang", "ndk-sysroot"),
+    )
 
     /** Tool id → registry-schema entry, ready to merge under the online registry. */
     val tools: Map<String, JSONObject> by lazy {

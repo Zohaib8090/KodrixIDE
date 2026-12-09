@@ -822,7 +822,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private fun installSpecificLSP(langId: String, fileToOpenAfter: java.io.File) {
         // Map language ID to npm package(s) needed
         val packages = when (langId) {
-            "javascript", "typescript" -> "typescript typescript-language-server"
+            "javascript", "typescript" -> "typescript@5 typescript-language-server"
             "html", "css", "json" -> "vscode-langservers-extracted"
             "bash", "sh", "shellscript" -> "bash-language-server"
             else -> return

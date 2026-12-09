@@ -6,6 +6,15 @@ plugins {
     id("com.google.firebase.crashlytics")
 }
 
+// Release signing values live outside the repo: ~/.gradle/gradle.properties or environment
+// variables. Without them the release build still works but produces an unsigned APK.
+fun signingValue(name: String): String? =
+    providers.gradleProperty(name).orElse(providers.environmentVariable(name)).orNull
+        ?.takeIf { it.isNotBlank() }
+
+val releaseKeystore = signingValue("KODRIX_KEYSTORE")
+val releaseStorePassword = signingValue("KODRIX_KEYSTORE_PASSWORD")
+
 android {
     namespace = "com.kodrix.zohaib.app"
     compileSdk = 34
@@ -14,15 +23,33 @@ android {
     defaultConfig {
         applicationId = "com.kodrix.zohaib"
         minSdk = 28
-        targetSdk = 34
-        versionCode = 6
-        versionName = "1.2.0"
+        // Stay at 28: from 29 on, Android refuses to execute downloaded runtimes in app
+        // storage (documents/LANGUAGE_PACKS.md §4, fallback 1). Not distributed on Play.
+        targetSdk = 28
+        versionCode = 7
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (releaseKeystore != null && releaseStorePassword != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = releaseStorePassword
+                keyAlias = signingValue("KODRIX_KEY_ALIAS") ?: "kodrix"
+                keyPassword = signingValue("KODRIX_KEY_PASSWORD") ?: releaseStorePassword
+            }
+        }
+    }
+
+    lint {
+        disable += "ExpiredTargetSdkVersion"
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -41,6 +68,7 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/{DEPENDENCIES,LICENSE,LICENSE.txt,NOTICE,NOTICE.txt}"
         }
     }
 

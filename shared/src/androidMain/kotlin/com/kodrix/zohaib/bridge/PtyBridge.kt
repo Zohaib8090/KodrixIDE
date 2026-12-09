@@ -32,8 +32,8 @@ class PtyBridge {
         setupSymlinks(context, binFile.absolutePath, libPath)
     }
 
-    fun startShell(context: android.content.Context, shell: String = "/system/bin/sh", homeDir: String? = null, rows: Int = 24, cols: Int = 80) {
-        setupEnvironment(context)
+    fun startShell(context: android.content.Context, shell: String = "/system/bin/sh", homeDir: String? = null, rows: Int = 24, cols: Int = 80, setup: Boolean = true) {
+        if (setup) setupEnvironment(context)
         
         val actualHome = homeDir ?: context.filesDir.absolutePath
         val libPath = context.applicationInfo.nativeLibraryDir
@@ -640,6 +640,7 @@ class PtyBridge {
                 export KODRIX_ROOT="$filesDir/kodrix-lang-root"
                 export KODRIX_LOG="$filesDir/kodrix_exec.log"
                 export KODRIX_EXEC_DEBUG=1
+                ${if (context.applicationInfo.targetSdkVersion < 29) "export KODRIX_DIRECT_EXEC=1" else ""}
             fi
 
             export OPENSSL_CONF="/dev/null"
@@ -943,6 +944,22 @@ class PtyBridge {
         } catch (e: IOException) {
             Log.e("PtyBridge", "Write failed", e)
         }
+    }
+
+    fun write(data: ByteArray, length: Int) {
+        try {
+            outputStream?.write(data, 0, length)
+            outputStream?.flush()
+        } catch (e: IOException) {
+            Log.e("PtyBridge", "Write failed", e)
+        }
+    }
+
+    /** Closes the terminal; the shell attached to it receives SIGHUP. */
+    fun close() {
+        runCatching { inputStream?.close() }
+        runCatching { outputStream?.close() }
+        masterFd = -1
     }
 
     fun read(buffer: ByteArray): Int {

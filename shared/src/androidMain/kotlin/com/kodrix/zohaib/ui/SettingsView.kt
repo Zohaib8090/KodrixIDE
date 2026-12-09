@@ -311,6 +311,8 @@ fun SettingsContent(viewModel: TerminalViewModel) {
 
                 if (isBetaMode) {
                     HorizontalDivider(color = Color(0xFF30363D), thickness = 1.dp)
+                    SshServerSettings(uiScale)
+                    HorizontalDivider(color = Color(0xFF30363D), thickness = 1.dp)
 
                     // ── Native Exec Bridge toggle ──────────────────────────────
                     val isExecBridgeEnabled by viewModel.isExecBridgeEnabled.collectAsState()

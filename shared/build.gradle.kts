@@ -46,6 +46,8 @@ kotlin {
                 implementation("com.google.android.material:material:1.11.0")
                 implementation("io.coil-kt:coil-compose:2.6.0")
                 implementation("org.tukaani:xz:1.10")
+                implementation("org.apache.sshd:sshd-core:2.14.0")
+                implementation("net.i2p.crypto:eddsa:0.3.0")
                 implementation("androidx.activity:activity-compose:1.8.2")
                 implementation(platform("com.google.firebase:firebase-bom:34.13.0"))
                 implementation("com.google.firebase:firebase-analytics")

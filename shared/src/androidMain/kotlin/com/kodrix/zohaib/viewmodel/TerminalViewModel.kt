@@ -536,12 +536,30 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val _isBetaMode = MutableStateFlow(prefs.getBoolean("beta_mode", false))
     val isBetaMode = _isBetaMode.asStateFlow()
 
+    /** The SSH server only runs while developer mode and its own switch are both on. */
+    private fun syncSshServer(developerMode: Boolean) {
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            if (developerMode && com.kodrix.zohaib.ssh.SshServerManager.isEnabled(app)) {
+                if (!com.kodrix.zohaib.ssh.SshServerManager.isRunning) com.kodrix.zohaib.ssh.SshServerManager.start(app)
+            } else {
+                com.kodrix.zohaib.ssh.SshServerManager.stop()
+            }
+        }
+    }
+
+    init {
+        com.kodrix.zohaib.ssh.SshServerManager.cli = com.kodrix.zohaib.ssh.KodrixCli(binaryManager, ::probeCompletion)
+        syncSshServer(_isBetaMode.value)
+    }
+
     /** Returns true if [flag] is enabled AND the user has turned on Beta Mode. */
     fun isBetaFeatureEnabled(flag: Boolean): Boolean = _isBetaMode.value && flag
 
     fun setBetaMode(enabled: Boolean) {
         _isBetaMode.value = enabled
         prefs.edit().putBoolean("beta_mode", enabled).apply()
+        syncSshServer(enabled)
         android.util.Log.i("BetaMode", "Beta Mode ${if (enabled) "ENABLED" else "DISABLED"}")
     }
 
@@ -1561,6 +1579,23 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             kotlinx.coroutines.delay(150) // Debounce
             doRequestCompletion(file, text, cursorOffset)
         }
+    }
+
+    /** Backs `kodrix complete`: the same server start and completion request as the editor. */
+    suspend fun probeCompletion(file: java.io.File, offset: Int?): List<String> {
+        stopAllLsps()
+        startLsp(file)
+        val text = file.readText()
+        val at = offset?.coerceIn(0, text.length) ?: text.length
+        repeat(30) {
+            kotlinx.coroutines.delay(3000)
+            if (activeLSPs.containsKey(file.extension.lowercase())) {
+                doRequestCompletion(file, text, at)
+                val labels = _completionItems.value.map { item -> item.label }
+                if (labels.isNotEmpty()) return labels
+            }
+        }
+        return emptyList()
     }
 
     private suspend fun doRequestCompletion(file: java.io.File, text: String, cursorOffset: Int) {
@@ -3353,8 +3388,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 val start = getOffsetAt(currentText, item.textEdit!!.range.start.line, item.textEdit!!.range.start.character)
                 val end = getOffsetAt(currentText, item.textEdit!!.range.end.line, item.textEdit!!.range.end.character)
                 val replacement = item.textEdit!!.newText
-                val t = currentText.substring(0, start) + replacement + currentText.substring(end)
-                Pair(t, start + replacement.length)
+                val (inserted, caret) = if (item.insertTextFormat == 2) com.kodrix.zohaib.lsp.expandSnippet(replacement)
+                    else replacement to replacement.length
+                val t = currentText.substring(0, start) + inserted + currentText.substring(end)
+                Pair(t, start + caret)
             } else {
                 val cursorOffset = tab.text.selection.start
                 val insertText = item.insertText ?: item.label
@@ -3363,8 +3400,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 while (start > 0 && (currentText[start - 1].isLetterOrDigit() || currentText[start - 1] == '_')) {
                     start--
                 }
-                val t = currentText.substring(0, start) + insertText + currentText.substring(cursorOffset)
-                Pair(t, start + insertText.length)
+                val (inserted, caret) = if (item.insertTextFormat == 2) com.kodrix.zohaib.lsp.expandSnippet(insertText)
+                    else insertText to insertText.length
+                val t = currentText.substring(0, start) + inserted + currentText.substring(cursorOffset)
+                Pair(t, start + caret)
             }
             
             val newValue = TextFieldValue(newText, TextRange(newCursor))

@@ -22,7 +22,13 @@ class LspClient(
     private var stdin: OutputStream? = null
     private var stdout: BufferedInputStream? = null
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    @PublishedApi
+    internal val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        encodeDefaults = true  // capabilities are all defaults; they must reach the server
+        explicitNulls = false
+    }
     private val messageId = AtomicInteger(1)
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
@@ -134,7 +140,10 @@ class LspClient(
                 if (id != -1) pendingRequests.remove(id)?.complete(element)
             } else if (element.containsKey("method")) {
                 val method = element["method"]?.jsonPrimitive?.content ?: ""
-                if (method == "textDocument/publishDiagnostics") {
+                val requestId = element["id"]
+                if (requestId != null) {
+                    answerServerRequest(requestId, method, element["params"])
+                } else if (method == "textDocument/publishDiagnostics") {
                     val params = json.decodeFromJsonElement<PublishDiagnosticsParams>(element["params"]!!)
                     onDiagnosticsReceived?.invoke(params)
                 }
@@ -142,6 +151,25 @@ class LspClient(
         } catch (e: Exception) {
             logError("LspClient", "Error handling message", e)
         }
+    }
+
+    /**
+     * Servers also send requests of their own (settings, capability registration,
+     * progress tokens) and some hold back results until they are answered.
+     */
+    private fun answerServerRequest(id: JsonElement, method: String, params: JsonElement?) {
+        val result: JsonElement = if (method == "workspace/configuration") {
+            // One entry per requested section; null means "use your default".
+            val count = ((params as? JsonObject)?.get("items") as? JsonArray)?.size ?: 0
+            JsonArray(List(count) { JsonNull })
+        } else {
+            JsonNull
+        }
+        sendRaw(buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id)
+            put("result", result)
+        })
     }
 
     @Synchronized
@@ -156,40 +184,37 @@ class LspClient(
         }
     }
 
-    suspend fun request(method: String, params: Any): JsonObject? {
+    suspend inline fun <reified T> request(method: String, params: T): JsonObject? =
+        sendRequest(method, json.encodeToJsonElement(params))
+
+    inline fun <reified T> notify(method: String, params: T) =
+        sendNotification(method, json.encodeToJsonElement(params))
+
+    @PublishedApi
+    internal suspend fun sendRequest(method: String, params: JsonElement): JsonObject? {
         val id = messageId.getAndIncrement()
-        val paramsJson = paramsToJson(params)
         val req = buildJsonObject {
             put("jsonrpc", "2.0")
             put("id", id)
             put("method", method)
-            put("params", paramsJson)
+            put("params", params)
         }
         val deferred = CompletableDeferred<JsonObject>()
         pendingRequests[id] = deferred
         sendRaw(req)
-        return withTimeoutOrNull(5000) { deferred.await() }
+        // A server's first start on a phone can take far longer than any later request.
+        val timeoutMs = if (method == "initialize") 60_000L else 10_000L
+        return withTimeoutOrNull(timeoutMs) { deferred.await() }.also { pendingRequests.remove(id) }
     }
 
-    fun notify(method: String, params: Any) {
-        val paramsJson = paramsToJson(params)
+    @PublishedApi
+    internal fun sendNotification(method: String, params: JsonElement) {
         val notif = buildJsonObject {
             put("jsonrpc", "2.0")
             put("method", method)
-            put("params", paramsJson)
+            put("params", params)
         }
         sendRaw(notif)
-    }
-
-    private fun paramsToJson(params: Any): JsonElement {
-        return when (params) {
-            is JsonObject -> params
-            is JsonElement -> params
-            is String -> JsonPrimitive(params)
-            is Number -> JsonPrimitive(params)
-            is Boolean -> JsonPrimitive(params)
-            else -> buildJsonObject { put("value", params.toString()) }
-        }
     }
 
     fun stop() {

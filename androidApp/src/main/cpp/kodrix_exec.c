@@ -10,6 +10,8 @@
 //                     downloaded runtime's install dir, whose bin/ lib/ mirror Termux's usr/
 //   KODRIX_ROOT       replacement for /data/data/com.termux/files (fallback remap)
 //   KODRIX_APP_DATA   ':'-separated app data dirs whose ELFs need the linker (optional)
+//   KODRIX_DIRECT_EXEC if set, files in app data may be exec'd directly (targetSdk <= 28),
+//                     so only paths and shebangs are remapped; the linker is not used
 //   KODRIX_EXE        set by this shim on rewritten execs; read by readlink(/proc/self/exe)
 //   KODRIX_EXEC_DEBUG if set, log decisions to stderr
 //
@@ -196,6 +198,22 @@ static int has_dir_prefix(const char *path, const char *dir, size_t dlen) {
     return path[dlen] == '/' || path[dlen] == '\0';
 }
 
+static int direct_exec(void) { return getenv("KODRIX_DIRECT_EXEC") != NULL; }
+
+// Programs built for Termux call its shell and tools by absolute path (Node's
+// child_process uses .../usr/bin/sh). If this runtime doesn't ship one, use Android's.
+static const char *system_fallback(const char *original, const char *mapped, char *buf, size_t cap) {
+    if (original == NULL || strncmp(original, TERMUX_USR "/bin/", TERMUX_USR_LEN + 5) != 0) return mapped;
+    if (real_access(mapped, F_OK) == 0) return mapped;
+    const char *name = original + TERMUX_USR_LEN + 5;
+    if (name[0] == '\0' || strchr(name, '/')) return mapped;
+    size_t nl = strlen(name);
+    if (sizeof("/system/bin/") + nl > cap) return mapped;
+    memcpy(buf, "/system/bin/", sizeof("/system/bin/") - 1);
+    memcpy(buf + sizeof("/system/bin/") - 1, name, nl + 1);
+    return real_access(buf, X_OK) == 0 ? buf : mapped;
+}
+
 static int under_app_data(const char *abs) {
     const char *list = getenv("KODRIX_APP_DATA");
     if (list == NULL || list[0] == '\0') {
@@ -269,8 +287,13 @@ static int join3(char *out, size_t cap, const char *a, const char *b, const char
 }
 
 static const char *remap_interp(const char *interp, char *buf, size_t cap) {
-    const char *r = redirect(interp, buf, cap);
-    if (r != interp) return r;
+    char mapped[PATH_MAX];
+    const char *r = redirect(interp, mapped, sizeof(mapped));
+    if (r != interp) {
+        r = system_fallback(interp, r, buf, cap);
+        if (r != buf && copy_str(buf, cap, r) == (size_t)-1) return interp;
+        return buf;
+    }
     const char *name = NULL;
     if (strncmp(interp, "/usr/bin/", 9) == 0) name = interp + 9;
     else if (strncmp(interp, "/bin/", 5) == 0) name = interp + 5;
@@ -291,6 +314,7 @@ struct plan {
     char abs[PATH_MAX];
     char hdr[HEADER_MAX];
     char interp_redir[PATH_MAX];
+    char fallback[PATH_MAX];
     char exe_env[PATH_MAX + 16];
 };
 
@@ -309,7 +333,7 @@ static int env_has(char *const envp[], const char *key) {
 // built a fresh env without them, and setting KODRIX_EXE when exe != NULL.
 static int build_env(struct plan *pl, char *const envp[], const char *exe) {
     static const char *const keep[] = {"LD_PRELOAD", "KODRIX_USR", "KODRIX_ROOT", "KODRIX_APP_DATA",
-                                       "KODRIX_LOG", "KODRIX_EXEC_DEBUG"};
+                                       "KODRIX_LOG", "KODRIX_EXEC_DEBUG", "KODRIX_DIRECT_EXEC"};
     size_t n = 0;
     for (size_t i = 0; envp && envp[i]; i++) {
         if (env_key_is(envp[i], "KODRIX_EXE")) continue;
@@ -341,6 +365,7 @@ static int build_env(struct plan *pl, char *const envp[], const char *exe) {
 static int build_plan(const char *path, char *const argv[], char *const envp[], struct plan *pl) {
     if (path == NULL || argv == NULL) return -1;
     const char *p = redirect(path, pl->redir, sizeof(pl->redir));
+    if (p != path) p = system_fallback(path, p, pl->fallback, sizeof(pl->fallback));
     if (make_absolute(p, pl->abs, sizeof(pl->abs)) != 0) return -1;
 
     size_t argc = 0;
@@ -352,7 +377,7 @@ static int build_plan(const char *path, char *const argv[], char *const envp[], 
     size_t o = 0;
     enum kind k = under_app_data(pl->abs) ? read_header(pl->abs, pl->hdr, sizeof(pl->hdr)) : KIND_OTHER;
 
-    if (k == KIND_ELF) {
+    if (k == KIND_ELF && !direct_exec()) {
         pl->path = SYSTEM_LINKER;
         pl->argv[o++] = (char *)SYSTEM_LINKER;
         pl->argv[o++] = pl->abs;
@@ -365,7 +390,7 @@ static int build_plan(const char *path, char *const argv[], char *const envp[], 
         if (ip != pl->interp_redir && copy_str(pl->interp_redir, sizeof(pl->interp_redir), ip) == (size_t)-1)
             return -1;
         char ihdr[8];
-        int interp_is_app_elf = under_app_data(pl->interp_redir) &&
+        int interp_is_app_elf = !direct_exec() && under_app_data(pl->interp_redir) &&
                                 read_header(pl->interp_redir, ihdr, sizeof(ihdr)) == KIND_ELF;
         if (interp_is_app_elf) {
             pl->path = SYSTEM_LINKER;

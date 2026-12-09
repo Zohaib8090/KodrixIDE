@@ -52,6 +52,9 @@ object RuntimeExec {
         return appDataDirs(context).any { path == it || path.startsWith("$it/") }
     }
 
+    /** Only apps targeting API 29+ are barred from executing files in their own storage. */
+    fun isExecRestricted(context: Context): Boolean = context.applicationInfo.targetSdkVersion >= 29
+
     /**
      * Full argv for running [binary] with [args]. ELFs in app data go through the
      * linker; scripts in app data are run by their interpreter, itself resolved the
@@ -59,7 +62,10 @@ object RuntimeExec {
      */
     fun command(context: Context, binary: File, args: List<String>, depth: Int = 0): List<String> {
         if (!isAppData(context, binary) || depth > 3) return listOf(binary.absolutePath) + args
-        if (isElf(binary)) return listOf(linkerFor(binary), binary.absolutePath) + args
+        if (isElf(binary)) {
+            return if (isExecRestricted(context)) listOf(linkerFor(binary), binary.absolutePath) + args
+            else listOf(binary.absolutePath) + args
+        }
         val (rawInterp, interpArg) = shebang(binary) ?: return listOf(binary.absolutePath) + args
         // Android has no /usr; its env lives in /system/bin.
         val interp = if (rawInterp == "/usr/bin/env") "/system/bin/env" else rawInterp
@@ -70,7 +76,7 @@ object RuntimeExec {
 
     /** The ELF the process will actually be, for KODRIX_EXE / `/proc/self/exe`. */
     private fun effectiveElf(context: Context, binary: File, depth: Int = 0): File? {
-        if (!isAppData(context, binary) || depth > 3) return null
+        if (!isExecRestricted(context) || !isAppData(context, binary) || depth > 3) return null
         if (isElf(binary)) return binary
         val (interp, _) = shebang(binary) ?: return null
         return effectiveElf(context, File(interp), depth + 1)
@@ -103,6 +109,8 @@ object RuntimeExec {
             ?: "$filesDir/usr/etc/cacert.pem"
         env["KODRIX_USR"] = installDir.absolutePath
         env["KODRIX_APP_DATA"] = appDataDirs(context).joinToString(":")
+        // The shim then only remaps Termux paths and leaves exec itself alone.
+        if (!isExecRestricted(context)) env["KODRIX_DIRECT_EXEC"] = "1"
         env["KODRIX_LOG"] = "$filesDir/kodrix_exec.log"
         if (shim.exists()) env["LD_PRELOAD"] = shim.absolutePath
         binary?.let { effectiveElf(context, it) }?.let { env["KODRIX_EXE"] = it.absolutePath }

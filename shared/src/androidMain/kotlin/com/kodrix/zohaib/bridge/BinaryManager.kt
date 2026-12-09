@@ -23,6 +23,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
+import java.nio.file.Files
 import java.security.MessageDigest
 
 /**
@@ -79,6 +80,8 @@ class BinaryManager(private val context: Context) {
         val sizeBytes: Long = 0,
         /** Short human label: "Built-in", "Latest", "LTS" or the registry tag. */
         val label: String = "",
+        /** Installed without its language server (the user skipped it); it can be added. */
+        val languageServerSkipped: Boolean = false,
     )
 
     private val _installStates = MutableStateFlow<Map<String, InstallState>>(emptyMap())
@@ -511,7 +514,11 @@ class BinaryManager(private val context: Context) {
                     if (bundled != null && parsed.version == bundled.first) continue
                     val dir = File(versionsDir, "$toolName/${parsed.version}")
                     val installed = parsed.version.isNotEmpty() && isInstalledDir(toolName, dir)
-                    list.add(parsed.copy(isInstalled = installed, isActive = installed && activeVer == parsed.version))
+                    list.add(parsed.copy(
+                        isInstalled = installed,
+                        isActive = installed && activeVer == parsed.version,
+                        languageServerSkipped = installed && RuntimeManifest.readFrom(dir)?.lspSkipped == true,
+                    ))
                 }
 
                 // Installed versions the registry no longer lists stay visible (and usable).
@@ -520,6 +527,7 @@ class BinaryManager(private val context: Context) {
                         list.add(RemoteVersion(
                             tool = toolName, version = dir.name, tag = dir.name, downloadUrl = "",
                             isInstalled = true, isActive = activeVer == dir.name, source = "installed", label = "Installed",
+                            languageServerSkipped = RuntimeManifest.readFrom(dir)?.lspSkipped == true,
                         ))
                     }
                 }
@@ -863,11 +871,23 @@ class BinaryManager(private val context: Context) {
             reason.startsWith("Not Found")
     }
 
-    /** Installs [ver] from whichever source it names, then verifies and activates it. */
-    suspend fun install(ver: RemoteVersion) {
+    /**
+     * The language server [tool] can be installed without, or null when there is no
+     * choice to make (no server, or one that ships inside the runtime's own package,
+     * like clangd in clang).
+     */
+    fun optionalLanguageServer(tool: String): RuntimeManifest.Lsp? =
+        RuntimeManifest.Lsp.fromJson(registryTools[tool]?.optJSONObject("lsp"))?.takeIf { it.isOptional }
+
+    /**
+     * Installs [ver] from whichever source it names, then verifies and activates it.
+     * With [withLanguageServer] false, the language server's own packages are left out;
+     * [addLanguageServer] can add them later.
+     */
+    suspend fun install(ver: RemoteVersion, withLanguageServer: Boolean = true) {
         when (ver.source) {
-            "termux" -> installFromTermux(ver)
-            "zip" -> downloadVersion(ver.tool, ver.version, ver.downloadUrl, ver.sha256, ver.downloadUrls)
+            "termux" -> installFromTermux(ver, withLanguageServer)
+            "zip" -> downloadVersion(ver.tool, ver.version, ver.downloadUrl, ver.sha256, ver.downloadUrls, withLanguageServer)
             else -> Log.w(TAG, "Nothing to install for ${ver.tool} ${ver.version} (${ver.source})")
         }
     }
@@ -889,59 +909,30 @@ class BinaryManager(private val context: Context) {
      * marker makes an interrupted install get cleaned up on next start; other installed
      * versions live in their own directories and are never touched.
      */
-    private suspend fun installFromTermux(ver: RemoteVersion) {
+    private suspend fun installFromTermux(ver: RemoteVersion, withLanguageServer: Boolean = true) {
         val tool = ver.tool
         val version = ver.version
         val finalDir = File(versionsDir, "$tool/$version")
         val marker = File(finalDir, DOWNLOAD_IN_PROGRESS_MARKER)
-        val debCache = File(context.cacheDir, "termux-debs")
-        // Commands that came from the requested packages themselves (not dependencies);
-        // used when the registry doesn't say which commands to expose.
-        val rootBinaries = mutableListOf<String>()
+        val lspPackages = optionalLanguageServer(tool)?.packages.orEmpty()
+        val roots = (ver.packages + if (withLanguageServer) lspPackages else emptyList()).distinct()
         _installErrors.value = _installErrors.value - errorKey(tool, version)
         try {
             setProgress(tool, version, "resolving", 0f)
-            val installed = withContext(Dispatchers.IO) {
-                var lastError: Exception? = null
-                for (mirror in termuxMirrors) {
-                    try {
-                        val index = TermuxRepo.parseIndex(TermuxRepo.fetchText(TermuxRepo.indexUrl(mirror, termuxArch)))
-                        val pkgs = TermuxRepo.resolve(index, ver.packages)
-                        val total = pkgs.sumOf { it.size }.coerceAtLeast(1L)
-                        var done = 0L
-                        finalDir.deleteRecursively()
-                        finalDir.mkdirs()
-                        marker.writeText("started at ${System.currentTimeMillis()}")
-                        rootBinaries.clear()
-                        val binDir = File(finalDir, "bin")
-                        for (p in pkgs) {
-                            val binsBefore = if (p.name in ver.packages) binDir.list()?.toSet().orEmpty() else emptySet()
-                            val deb = File(debCache, p.filename.substringAfterLast('/'))
-                            val base = done
-                            TermuxRepo.download("$mirror/${p.filename}", deb, p.sha256) { bytes ->
-                                setProgress(tool, version, "downloading", ((base + bytes).toFloat() / total).coerceAtMost(0.99f))
-                            }
-                            done += p.size
-                            TermuxRepo.extractDeb(deb, finalDir)
-                            deb.delete()
-                            if (p.name in ver.packages) {
-                                rootBinaries += binDir.list().orEmpty().filter { it !in binsBefore }.sorted()
-                            }
-                        }
-                        TermuxRepo.rewriteShebangs(finalDir)
-                        return@withContext pkgs.map { "${it.name}=${it.version}" }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "[$tool] Termux install via $mirror failed: ${e.message}")
-                        lastError = e
-                    }
-                }
-                throw lastError ?: RuntimeException("No package mirror reachable")
+            val (installed, rootBinaries) = fetchTermuxPackages(tool, version, roots, finalDir) {
+                finalDir.deleteRecursively()
+                finalDir.mkdirs()
+                marker.writeText("started at ${System.currentTimeMillis()}")
             }
 
-            val manifest = buildManifest(tool, version, "termux", installed, ver.packages, rootBinaries)
-            manifest.lsp?.npm?.takeIf { it.isNotEmpty() }?.let { npm ->
-                setProgress(tool, version, "language server", 1f)
-                withContext(Dispatchers.IO) { installNpmLanguageServer(finalDir, npm) }
+            var manifest = buildManifest(tool, version, "termux", installed, ver.packages, rootBinaries)
+            if (withLanguageServer) {
+                manifest.lsp?.npm?.takeIf { it.isNotEmpty() }?.let { npm ->
+                    setProgress(tool, version, "language server", 1f)
+                    withContext(Dispatchers.IO) { installNpmLanguageServer(finalDir, npm) }
+                }
+            } else {
+                manifest = withoutLanguageServer(manifest, finalDir)
             }
             manifest.writeTo(finalDir)
             marker.delete()
@@ -954,6 +945,121 @@ class BinaryManager(private val context: Context) {
             failInstall(tool, version, e)
             finalDir.deleteRecursively()
             finalDir.parentFile?.takeIf { it.list().isNullOrEmpty() }?.delete()
+        } finally {
+            _downloadProgress.value = _downloadProgress.value - version
+        }
+    }
+
+    /**
+     * Resolves [roots] (plus dependencies) against the first Termux mirror that works,
+     * downloads and SHA-256-checks each .deb and extracts it into [destDir]. Packages named
+     * in [skip] (already installed there) are left alone. [beforeExtract] runs once per
+     * mirror attempt, before anything is written. Returns the packages installed as
+     * "name=version" and the commands the root packages added to bin/.
+     */
+    private suspend fun fetchTermuxPackages(
+        tool: String,
+        version: String,
+        roots: List<String>,
+        destDir: File,
+        skip: Set<String> = emptySet(),
+        beforeExtract: () -> Unit = {},
+    ): Pair<List<String>, List<String>> = withContext(Dispatchers.IO) {
+        val debCache = File(context.cacheDir, "termux-debs")
+        var lastError: Exception? = null
+        for (mirror in termuxMirrors) {
+            try {
+                val index = TermuxRepo.parseIndex(TermuxRepo.fetchText(TermuxRepo.indexUrl(mirror, termuxArch)))
+                val pkgs = TermuxRepo.resolve(index, roots).filter { it.name !in skip }
+                val total = pkgs.sumOf { it.size }.coerceAtLeast(1L)
+                var done = 0L
+                beforeExtract()
+                // Commands that came from the requested packages themselves (not dependencies);
+                // used when the registry doesn't say which commands to expose.
+                val rootBinaries = mutableListOf<String>()
+                val binDir = File(destDir, "bin")
+                for (p in pkgs) {
+                    val binsBefore = if (p.name in roots) binDir.list()?.toSet().orEmpty() else emptySet()
+                    val deb = File(debCache, p.filename.substringAfterLast('/'))
+                    val base = done
+                    TermuxRepo.download("$mirror/${p.filename}", deb, p.sha256) { bytes ->
+                        setProgress(tool, version, "downloading", ((base + bytes).toFloat() / total).coerceAtMost(0.99f))
+                    }
+                    done += p.size
+                    TermuxRepo.extractDeb(deb, destDir)
+                    deb.delete()
+                    if (p.name in roots) {
+                        rootBinaries += binDir.list().orEmpty().filter { it !in binsBefore }.sorted()
+                    }
+                }
+                TermuxRepo.rewriteShebangs(destDir)
+                return@withContext pkgs.map { "${it.name}=${it.version}" } to rootBinaries
+            } catch (e: Exception) {
+                Log.w(TAG, "[$tool] Termux install via $mirror failed: ${e.message}")
+                lastError = e
+            }
+        }
+        throw lastError ?: RuntimeException("No package mirror reachable")
+    }
+
+    /**
+     * [manifest] for an install made without its language server: no `lsp` (so the editor
+     * doesn't try to start it), only commands that exist, and a note that it can be added.
+     */
+    private fun withoutLanguageServer(manifest: RuntimeManifest, installDir: File): RuntimeManifest {
+        // A server inside the runtime's own package (clangd in clang) is there anyway.
+        if (manifest.lsp?.isOptional != true) return manifest
+        val binDir = File(installDir, "bin")
+        return manifest.copy(
+            lsp = null,
+            lspSkipped = true,
+            binaries = manifest.binaries.filter { entry ->
+                val target = entry.substringAfter('=', entry.substringBefore('='))
+                File(binDir, target).exists() || Files.isSymbolicLink(File(binDir, target).toPath())
+            },
+        )
+    }
+
+    /**
+     * Adds the language server to an install made without it (see [install]): downloads
+     * its packages and/or npm modules into the same directory, then turns autocomplete on.
+     */
+    suspend fun addLanguageServer(tool: String, version: String) {
+        val installDir = File(versionsDir, "$tool/$version")
+        val current = RuntimeManifest.readFrom(installDir) ?: return
+        val lsp = optionalLanguageServer(tool) ?: return
+        _installErrors.value = _installErrors.value - errorKey(tool, version)
+        try {
+            setProgress(tool, version, "resolving", 0f)
+            var added = emptyList<String>()
+            if (lsp.packages.isNotEmpty() && current.source == "termux") {
+                val have = current.packages.map { it.substringBefore('=') }.toSet()
+                added = fetchTermuxPackages(tool, version, lsp.packages, installDir, skip = have).first
+            }
+            if (lsp.npm.isNotEmpty()) {
+                setProgress(tool, version, "language server", 1f)
+                withContext(Dispatchers.IO) { installNpmLanguageServer(installDir, lsp.npm) }
+            }
+            val fresh = buildManifest(tool, version, current.source, current.packages + added, current.roots + lsp.packages)
+            current.copy(
+                lsp = fresh.lsp,
+                lspSkipped = false,
+                packages = current.packages + added,
+                roots = (current.roots + lsp.packages).distinct(),
+                binaries = (current.binaries + fresh.binaries).distinct(),
+            ).writeTo(installDir)
+            cancelProgressNotification()
+            showCompletionNotification(tool, version, true)
+            _installStates.value = _installStates.value + (version to InstallState(version, "completed", 1f))
+            rebuildWrappers()
+            syncVersions()
+        } catch (e: Exception) {
+            Log.e(TAG, "[$tool $version] Adding the language server failed", e)
+            val msg = "Couldn't add autocomplete: " + (e.message ?: e.javaClass.simpleName)
+            _installStates.value = _installStates.value + (version to InstallState(version, "failed", 0f, msg))
+            _installErrors.value = _installErrors.value + (errorKey(tool, version) to msg)
+            cancelProgressNotification()
+            showCompletionNotification(tool, version, false, msg)
         } finally {
             _downloadProgress.value = _downloadProgress.value - version
         }
@@ -1042,7 +1148,14 @@ class BinaryManager(private val context: Context) {
      * Downloads, SHA-256 verifies, extracts, and activates a zip-packaged version, trying
      * each of [urls] (mirrors) in turn. Kept for callers that pass a single URL.
      */
-    suspend fun downloadVersion(tool: String, version: String, url: String, sha256: String = "", urls: List<String> = listOf(url)) {
+    suspend fun downloadVersion(
+        tool: String,
+        version: String,
+        url: String,
+        sha256: String = "",
+        urls: List<String> = listOf(url),
+        withLanguageServer: Boolean = true,
+    ) {
         val toolDir = File(versionsDir, "$tool/$version")
         toolDir.mkdirs()
         val marker  = File(toolDir, DOWNLOAD_IN_PROGRESS_MARKER)
@@ -1109,11 +1222,15 @@ class BinaryManager(private val context: Context) {
             File(toolDir, "bin").listFiles()?.forEach { it.setExecutable(true, true) }
             File(toolDir, "libexec").walkTopDown().forEach { if (it.isFile) it.setExecutable(true, true) }
 
-            val manifest = buildManifest(tool, version, "zip", emptyList())
+            var manifest = buildManifest(tool, version, "zip", emptyList())
             if (registryTools.containsKey(tool)) {
-                manifest.lsp?.npm?.takeIf { it.isNotEmpty() }?.let { npm ->
-                    setProgress(tool, version, "language server", 1f)
-                    withContext(Dispatchers.IO) { installNpmLanguageServer(toolDir, npm) }
+                if (withLanguageServer) {
+                    manifest.lsp?.npm?.takeIf { it.isNotEmpty() }?.let { npm ->
+                        setProgress(tool, version, "language server", 1f)
+                        withContext(Dispatchers.IO) { installNpmLanguageServer(toolDir, npm) }
+                    }
+                } else {
+                    manifest = withoutLanguageServer(manifest, toolDir)
                 }
                 manifest.writeTo(toolDir)
             }

@@ -121,10 +121,11 @@ object BuiltinCatalog {
         "versions": [ { "packages": ["gleam", "erlang"], "versionPackage": "gleam" } ]
       },
       "swift": {
-        "displayName": "Swift", "category": "Compiler", "icon": "swift.png",
-        "description": "Swift compiler. Autocomplete by sourcekit-lsp. Very large download.",
+        "displayName": "Swift (experimental)", "category": "Compiler", "icon": "swift.png",
+        "description": "Swift compiler. Autocomplete by sourcekit-lsp. Experimental: the compiler currently crashes on start on some phones. Very large download.",
         "languages": { "swift": "swift" },
         "binaries": ["swift", "swiftc", "sourcekit-lsp"],
+        "env": { "LD_LIBRARY_PATH_PREPEND": "%install%/opt/ndk-multilib/aarch64-linux-android/lib" },
         "lsp": { "command": ["%install%/bin/sourcekit-lsp"] },
         "versions": [ { "packages": ["swift", "sourcekit-lsp"], "versionPackage": "swift" } ]
       },

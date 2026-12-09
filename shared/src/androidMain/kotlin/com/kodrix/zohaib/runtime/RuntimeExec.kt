@@ -114,7 +114,11 @@ object RuntimeExec {
         env["KODRIX_LOG"] = "$filesDir/kodrix_exec.log"
         if (shim.exists()) env["LD_PRELOAD"] = shim.absolutePath
         binary?.let { effectiveElf(context, it) }?.let { env["KODRIX_EXE"] = it.absolutePath }
-        extra.forEach { (k, v) -> env[k] = expand(v, installDir) }
+        extra.forEach { (k, v) ->
+            // Extra library folders for runtimes that keep theirs outside lib/ (Swift).
+            if (k == "LD_LIBRARY_PATH_PREPEND") env["LD_LIBRARY_PATH"] = expand(v, installDir) + ":" + env["LD_LIBRARY_PATH"]
+            else env[k] = expand(v, installDir)
+        }
         return env
     }
 

@@ -687,7 +687,10 @@ class BinaryManager(private val context: Context) {
     // ── Active version management ─────────────────────────────────────────────
 
     fun getActiveVersion(tool: String): String? {
-        val stored = prefs.getString("active_$tool", null) ?: return null
+        // The encrypted prefs are wiped when the Keystore key is lost (e.g. the app was
+        // reinstalled or re-signed), so fall back to the plain copy kept in files/ and
+        // restore the pref from it. The choice only counts if that version is still on disk.
+        val stored = prefs.getString("active_$tool", null) ?: restoreActiveVersion(tool) ?: return null
         val bundledVer = BUNDLED_DEFAULTS[tool]?.first
         return if (stored == bundledVer) null else stored
     }
@@ -780,6 +783,18 @@ class BinaryManager(private val context: Context) {
                                    else it.version == activeVersion)
             } else it
         }
+    }
+
+    private fun restoreActiveVersion(tool: String): String? = try {
+        val version = File(filesDir, "active_${tool}_version").takeIf { it.isFile }?.readText()?.trim()
+            ?.takeIf { it.isNotEmpty() && File(versionsDir, "$tool/$it").isDirectory }
+        version?.also {
+            prefs.edit().putString("active_$tool", it).apply()
+            Log.i(TAG, "[$tool] restored active version $it from file")
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Couldn't restore active version for $tool", e)
+        null
     }
 
     private fun syncActiveVersionToFile(tool: String, version: String?) {

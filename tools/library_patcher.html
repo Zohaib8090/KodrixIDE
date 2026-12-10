@@ -167,7 +167,15 @@
 
         function handleFileSelect(file) {
             selectedFile = file;
-            dropText.innerHTML = `<strong>Selected:</strong> ${file.name}<br><span style="font-size: 12px; color: #8b949e;">(${(file.size / 1024).toFixed(1)} KB)</span>`;
+            // Build the label with DOM nodes so a file name can't inject HTML.
+            dropText.replaceChildren();
+            const label = document.createElement('strong');
+            label.textContent = 'Selected:';
+            const size = document.createElement('span');
+            size.style.fontSize = '12px';
+            size.style.color = '#8b949e';
+            size.textContent = `(${(file.size / 1024).toFixed(1)} KB)`;
+            dropText.append(label, ` ${file.name}`, document.createElement('br'), size);
             patchBtn.disabled = false;
             setStatus("", "");
         }

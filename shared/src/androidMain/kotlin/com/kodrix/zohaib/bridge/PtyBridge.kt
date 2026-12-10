@@ -65,7 +65,12 @@ class PtyBridge {
                 var entry = zis.nextEntry
                 while (entry != null) {
                     val entryName = entry.name.replace('\\', '/')
-                    val file = java.io.File(templatesDir, entryName)
+                    val file = java.io.File(templatesDir, entryName).canonicalFile
+                    // Zip Slip guard: never write outside the target folder.
+                    val root = templatesDir.canonicalFile
+                    if (file != root && !file.path.startsWith(root.path + java.io.File.separator)) {
+                        throw SecurityException("Blocked unsafe path in bundled zip: $entryName")
+                    }
                     if (entry.isDirectory || entryName.endsWith("/")) {
                         file.mkdirs()
                     } else {
@@ -98,7 +103,12 @@ class PtyBridge {
                 var entry = zis.nextEntry
                 while (entry != null) {
                     val entryName = entry.name.replace('\\', '/')
-                    val file = java.io.File(npmDir, entryName)
+                    val file = java.io.File(npmDir, entryName).canonicalFile
+                    // Zip Slip guard: never write outside the target folder.
+                    val root = npmDir.canonicalFile
+                    if (file != root && !file.path.startsWith(root.path + java.io.File.separator)) {
+                        throw SecurityException("Blocked unsafe path in bundled zip: $entryName")
+                    }
                     if (entry.isDirectory || entryName.endsWith("/")) {
                         file.mkdirs()
                     } else {

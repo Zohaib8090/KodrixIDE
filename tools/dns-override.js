@@ -39,5 +39,6 @@ dns.resolve4 = function(hostname, options, callback) {
   return origResolve4.call(dns, hostname, options, callback);
 };
 
-// Disable TLS verification globally so the IP-resolved cert doesn't fail
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+// TLS verification stays on. Only the DNS answer is overridden; the hostname is
+// kept, so Node still checks the certificate against registry.npmjs.org.
+// (Turning verification off would let anyone on the network swap npm packages.)

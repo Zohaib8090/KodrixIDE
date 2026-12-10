@@ -7,7 +7,6 @@
  * Self-terminates after `--idle-timeout-ms` of no request activity.
  */
 import Fastify, { type FastifyInstance } from "fastify";
-import cors from "@fastify/cors";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProviderRegistry } from "./core/providers.js";
@@ -57,7 +56,21 @@ export async function buildServer(args: CliArgs): Promise<{ app: FastifyInstance
     bodyLimit: 8 * 1024 * 1024, // 8 MB — enough for big tool payloads, not absurd.
   });
 
-  await app.register(cors, { origin: true });
+  // Only the IDE talks to this server, over a native HTTP client, so no browser
+  // origin gets CORS access. Requests whose Host header isn't loopback are
+  // refused too, so a web page can't reach the server through DNS rebinding.
+  // Without these, any site open in the phone's browser could read and change
+  // provider settings (including API keys) on 127.0.0.1.
+  const allowedHosts = new Set(["127.0.0.1", "localhost", "[::1]"]);
+  app.addHook("onRequest", async (req, reply) => {
+    const host = (req.headers.host ?? "").toLowerCase().replace(/:\d+$/, "");
+    if (!allowedHosts.has(host)) {
+      return reply.code(403).send({ error: "Forbidden host" });
+    }
+    if (req.headers.origin) {
+      return reply.code(403).send({ error: "Cross-origin requests are not allowed" });
+    }
+  });
 
   // Health check.
   app.get("/healthz", async () => ({

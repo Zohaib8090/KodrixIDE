@@ -747,6 +747,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         // Send initialize + didOpen
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                ensureLspRootMarker(langId, projDir)
                 val initParams = com.kodrix.zohaib.lsp.InitializeParams(
                     processId = android.os.Process.myPid(),
                     rootUri = "file://${projDir.absolutePath}"
@@ -809,6 +810,22 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             } else {
                 exts.forEach { suggestedRuntimeFor.remove("paused:$it") }
             }
+        }
+    }
+
+    /**
+     * Marksman (Markdown) treats a folder as "bogus" and ignores the other files in it
+     * unless it holds `.git` or `.marksman.toml`. Add an empty `.marksman.toml` so
+     * links and headings in other files autocomplete.
+     */
+    private fun ensureLspRootMarker(langId: String, projDir: java.io.File) {
+        if (langId != "markdown") return
+        try {
+            if (!projDir.isDirectory) return
+            if (java.io.File(projDir, ".git").exists() || java.io.File(projDir, ".marksman.toml").exists()) return
+            java.io.File(projDir, ".marksman.toml").createNewFile()
+        } catch (e: Exception) {
+            Log.w("Kodrix", "LSP: could not add .marksman.toml: ${e.message}")
         }
     }
 
@@ -1071,6 +1088,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
 
         try {
+            ensureLspRootMarker(langId, projDir)
             val initParams = com.kodrix.zohaib.lsp.InitializeParams(
                 processId = android.os.Process.myPid(),
                 rootUri = "file://${projDir.absolutePath}"

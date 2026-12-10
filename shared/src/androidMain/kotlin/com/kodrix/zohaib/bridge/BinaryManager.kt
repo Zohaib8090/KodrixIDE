@@ -319,6 +319,7 @@ class BinaryManager(private val context: Context) {
             val installDir = File(versionsDir, "$toolName/$activeVer")
             if (!installDir.isDirectory) return@forEach
             ensureClangConfig(installDir)
+            ensureSwiftLibs(installDir)
             val manifest = RuntimeManifest.readFrom(installDir)
             configs.add(WrapperManager.ToolWrapperConfig(
                 toolName       = toolName,
@@ -398,6 +399,31 @@ class BinaryManager(private val context: Context) {
             }
         } catch (e: Exception) {
             Log.w(TAG, "Could not set up the clang sysroot in ${installDir.name}: ${e.message}")
+        }
+    }
+
+    /**
+     * Swift's runtime libraries sit in `opt/ndk-multilib/.../lib` next to the NDK's stub
+     * libc.so, libdl.so, libm.so and friends. Those stubs must never be loaded: putting
+     * the whole folder on LD_LIBRARY_PATH replaces the system libc and the process crashes
+     * during start-up. Expose only the Swift libraries, through a folder of symlinks.
+     */
+    private fun ensureSwiftLibs(installDir: File) {
+        val src = File(installDir, "opt/ndk-multilib/aarch64-linux-android/lib")
+        if (!File(src, "libswiftCore.so").exists()) return
+        try {
+            val dst = File(installDir, ".swiftlibs").apply { mkdirs() }
+            val stubs = setOf("libc.so", "libdl.so", "libm.so", "liblog.so", "libandroid.so", "libEGL.so",
+                "libOpenMAXAL.so", "libOpenSLES.so", "libvulkan.so")
+            src.listFiles { f -> f.name.endsWith(".so") }?.forEach { f ->
+                if (f.name in stubs || f.name.startsWith("libGLES")) return@forEach
+                val link = File(dst, f.name)
+                if (!java.nio.file.Files.isSymbolicLink(link.toPath())) {
+                    android.system.Os.symlink(f.absolutePath, link.absolutePath)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not set up the Swift libraries in ${installDir.name}: ${e.message}")
         }
     }
 
@@ -969,6 +995,7 @@ class BinaryManager(private val context: Context) {
                         }
                         TermuxRepo.rewriteShebangs(finalDir)
                         ensureClangConfig(finalDir)
+                        ensureSwiftLibs(finalDir)
                         return@withContext pkgs.map { "${it.name}=${it.version}" }
                     } catch (e: Exception) {
                         Log.w(TAG, "[$tool] Termux install via $mirror failed: ${e.message}")

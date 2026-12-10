@@ -2649,15 +2649,16 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 val targetDir = java.io.File(context.filesDir, "extensions")
                 targetDir.mkdirs()
                 
-                val targetRoot = targetDir.canonicalFile
+                val targetRoot = targetDir.canonicalFile.toPath()
                 java.util.zip.ZipInputStream(java.io.FileInputStream(tempZip)).use { zis ->
                     var entry = zis.nextEntry
                     while (entry != null) {
-                        val newFile = java.io.File(targetRoot, entry.name).canonicalFile
+                        val newPath = targetRoot.resolve(entry.name).normalize()
                         // Refuse entries like "../../x" that would write outside the extensions folder (Zip Slip).
-                        if (newFile != targetRoot && !newFile.path.startsWith(targetRoot.path + java.io.File.separator)) {
+                        if (!newPath.startsWith(targetRoot)) {
                             throw SecurityException("Blocked unsafe path in extension zip: ${entry.name}")
                         }
+                        val newFile = newPath.toFile()
                         if (entry.isDirectory) {
                             newFile.mkdirs()
                         } else {

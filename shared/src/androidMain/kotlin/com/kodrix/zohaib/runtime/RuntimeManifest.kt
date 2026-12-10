@@ -28,6 +28,8 @@ data class RuntimeManifest(
     val lsp: Lsp? = null,
     /** The packages that were asked for (without dependencies), used to look for updates. */
     val roots: List<String> = emptyList(),
+    /** True when the user chose not to install the language server; it can be added later. */
+    val lspSkipped: Boolean = false,
 ) {
     data class Lsp(
         /** argv; `${install}` → install dir, `${node}` → the Node.js built into the app. */
@@ -36,10 +38,22 @@ data class RuntimeManifest(
          *  language servers written in JavaScript (e.g. pyright, intelephense). */
         val npm: List<String> = emptyList(),
         val initializationOptions: JSONObject? = null,
+        /** Termux packages needed only by the language server (e.g. rust-analyzer). Kept
+         *  apart from the runtime's own packages so it can be skipped and added later. */
+        val packages: List<String> = emptyList(),
     ) {
+        /** True when the server is a separate download the user can choose to skip. */
+        val isOptional: Boolean get() = npm.isNotEmpty() || packages.isNotEmpty()
+
+        /** Short name for the UI, e.g. "pyright" or "rust-analyzer". */
+        val displayName: String
+            get() = (npm.firstOrNull() ?: packages.firstOrNull()
+                ?: command.firstOrNull()?.substringAfterLast('/')).orEmpty()
+
         fun toJson() = JSONObject().apply {
             put("command", JSONArray(command))
             if (npm.isNotEmpty()) put("npm", JSONArray(npm))
+            if (packages.isNotEmpty()) put("packages", JSONArray(packages))
             initializationOptions?.let { put("initializationOptions", it) }
         }
 
@@ -48,7 +62,12 @@ data class RuntimeManifest(
                 o ?: return null
                 val cmd = o.optJSONArray("command").toStringList()
                 if (cmd.isEmpty()) return null
-                return Lsp(cmd, o.optJSONArray("npm").toStringList(), o.optJSONObject("initializationOptions"))
+                return Lsp(
+                    cmd,
+                    o.optJSONArray("npm").toStringList(),
+                    o.optJSONObject("initializationOptions"),
+                    o.optJSONArray("packages").toStringList(),
+                )
             }
         }
     }
@@ -64,6 +83,7 @@ data class RuntimeManifest(
         put("languages", JSONObject(languages as Map<*, *>))
         lsp?.let { put("lsp", it.toJson()) }
         if (roots.isNotEmpty()) put("roots", JSONArray(roots))
+        if (lspSkipped) put("lspSkipped", true)
     }
 
     fun writeTo(installDir: File) {
@@ -89,6 +109,7 @@ data class RuntimeManifest(
                     languages = o.optJSONObject("languages").toStringMap().mapKeys { it.key.lowercase().removePrefix(".") },
                     lsp = Lsp.fromJson(o.optJSONObject("lsp")),
                     roots = o.optJSONArray("roots").toStringList(),
+                    lspSkipped = o.optBoolean("lspSkipped", false),
                 )
             } catch (_: Exception) {
                 null

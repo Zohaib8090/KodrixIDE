@@ -665,8 +665,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
         Log.d("Kodrix", "LSP: Searching for ${binaryNames.joinToString("/")} — found=${lspBin?.absolutePath}")
 
-        if (lspBin == null) {
-            Log.w("Kodrix", "LSP binary not found for $langId, triggering on-demand install...")
+        // typescript 7.x (Go port) has no lib/tsserver.js, which breaks typescript-language-server.
+        val tsServerMissing = (langId == "javascript" || langId == "typescript") &&
+            !java.io.File(filesDir, "lsp/node_modules/typescript/lib/tsserver.js").exists()
+
+        if (lspBin == null || tsServerMissing) {
+            Log.w("Kodrix", "LSP binary/tsserver not found for $langId, triggering on-demand install...")
             installSpecificLSP(langId, file)
             return
         }
@@ -757,6 +761,11 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     Log.e("Kodrix", "LSP: initialize request TIMED OUT for .$ext")
                     withContext(Dispatchers.Main) {
                         android.widget.Toast.makeText(getApplication(), "LSP failed to initialize (Timeout)", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                } else if (resp["error"] != null) {
+                    Log.e("Kodrix", "LSP: initialize returned error for .$ext: ${resp["error"]}")
+                    withContext(Dispatchers.Main) {
+                        android.widget.Toast.makeText(getApplication(), "LSP initialize error: ${resp["error"]}", android.widget.Toast.LENGTH_LONG).show()
                     }
                 } else {
                     Log.d("Kodrix", "LSP: initialize response received for .$ext")
@@ -1093,7 +1102,18 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 processId = android.os.Process.myPid(),
                 rootUri = "file://${projDir.absolutePath}"
             )
-            client.request("initialize", initParams)
+            val initResp = client.request("initialize", initParams)
+            val initError = initResp?.get("error")
+            if (initError != null) {
+                Log.e("Kodrix", "Native LSP ($langId) initialize returned error: $initError")
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        getApplication(), "❌ $friendlyLang LSP initialize error: $initError",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+                return
+            }
             client.notify("initialized", emptyMap<String, String>())
 
             val text = file.readText()
@@ -1601,19 +1621,32 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     /** Backs `kodrix complete`: the same server start and completion request as the editor. */
     suspend fun probeCompletion(file: java.io.File, offset: Int?): List<String> {
-        stopAllLsps()
-        startLsp(file)
-        val text = file.readText()
-        val at = offset?.coerceIn(0, text.length) ?: text.length
-        repeat(30) {
-            kotlinx.coroutines.delay(3000)
-            if (activeLSPs.containsKey(file.extension.lowercase())) {
-                doRequestCompletion(file, text, at)
-                val labels = _completionItems.value.map { item -> item.label }
-                if (labels.isNotEmpty()) return labels
+        val ext = file.extension.lowercase()
+        // Reuse a server the editor already runs; only stop one this call starts.
+        val startedHere = !activeLSPs.containsKey(ext)
+        if (startedHere) {
+            // Nothing can start for a paused runtime or an unsupported file type: don't wait.
+            val hasRuntimeLsp = binaryManager.languageRuntimeFor(ext)?.manifest?.lsp != null
+            if (binaryManager.pausedToolFor(ext) != null || (!hasRuntimeLsp && !isLspSupported(ext))) {
+                return emptyList()
             }
+            startLsp(file)
         }
-        return emptyList()
+        try {
+            val text = file.readText()
+            val at = offset?.coerceIn(0, text.length) ?: text.length
+            repeat(30) {
+                kotlinx.coroutines.delay(3000)
+                if (activeLSPs.containsKey(ext)) {
+                    doRequestCompletion(file, text, at)
+                    val labels = _completionItems.value.map { item -> item.label }
+                    if (labels.isNotEmpty()) return labels
+                }
+            }
+            return emptyList()
+        } finally {
+            if (startedHere) activeLSPs.remove(ext)?.stop()
+        }
     }
 
     private suspend fun doRequestCompletion(file: java.io.File, text: String, cursorOffset: Int) {
@@ -2043,7 +2076,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             val successMarker = java.io.File(lspDir, ".install_success")
             val tsLspBin = java.io.File(lspDir, "node_modules/.bin/typescript-language-server")
             
-            if (tsLspBin.exists() && successMarker.exists()) {
+            val tsServerJs = java.io.File(lspDir, "node_modules/typescript/lib/tsserver.js")
+
+            if (tsLspBin.exists() && tsServerJs.exists() && successMarker.exists()) {
                 Log.d("Kodrix", "LSPs already installed and verified")
                 return@launch
             }
@@ -2103,7 +2138,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 nodeBin.absolutePath,
                 npmScript.absolutePath,
                 "install",
-                "typescript",
+                "typescript@5",
                 "typescript-language-server",
                 "vscode-langservers-extracted",
                 "bash-language-server",

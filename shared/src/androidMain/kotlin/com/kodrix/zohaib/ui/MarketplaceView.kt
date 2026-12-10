@@ -286,6 +286,8 @@ private fun RuntimesTab(viewModel: TerminalViewModel, uiScale: Float, searchQuer
     val verifiedVersions by viewModel.binaryManager.verifiedVersions.collectAsState()
     val pausedTools by viewModel.binaryManager.pausedTools.collectAsState()
     val scope = rememberCoroutineScope()
+    // The version waiting on "install its language server too?" before it downloads.
+    var askLanguageServer by remember { mutableStateOf<BinaryManager.RemoteVersion?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.binaryManager.syncVersions()
@@ -344,6 +346,20 @@ private fun RuntimesTab(viewModel: TerminalViewModel, uiScale: Float, searchQuer
 
     val grouped = remember(filtered) { filtered.groupBy { it.tool } }
 
+    askLanguageServer?.let { ver ->
+        LanguageServerDialog(
+            runtimeName = metaMap[ver.tool]?.displayName ?: ver.tool,
+            serverName = viewModel.binaryManager.optionalLanguageServer(ver.tool)?.displayName
+                ?.ifEmpty { null } ?: "Its language server",
+            extensions = metaMap[ver.tool]?.extensions.orEmpty(),
+            onChoose = { withServer ->
+                askLanguageServer = null
+                scope.launch { viewModel.binaryManager.install(ver, withLanguageServer = withServer) }
+            },
+            onDismiss = { askLanguageServer = null },
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = (10 * uiScale).dp, vertical = (12 * uiScale).dp),
@@ -389,7 +405,15 @@ private fun RuntimesTab(viewModel: TerminalViewModel, uiScale: Float, searchQuer
                     uiScale = uiScale,
                     paused = paused,
                     onDownload = {
-                        scope.launch { viewModel.binaryManager.install(ver) }
+                        // Ask first when the language server is a separate download.
+                        if (viewModel.binaryManager.optionalLanguageServer(ver.tool) != null) {
+                            askLanguageServer = ver
+                        } else {
+                            scope.launch { viewModel.binaryManager.install(ver) }
+                        }
+                    },
+                    onAddLanguageServer = {
+                        scope.launch { viewModel.binaryManager.addLanguageServer(ver.tool, ver.version) }
                     },
                     onActivate = {
                         scope.launch {
@@ -642,7 +666,8 @@ private fun RuntimeCard(
     paused: Boolean = false,
     onDownload: () -> Unit,
     onActivate: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onAddLanguageServer: () -> Unit = {},
 ) {
     val label = ver.label.ifEmpty { BinaryManager.friendlyLabel(ver.tag, ver.source) }
     val labelColor = when (label) {
@@ -744,6 +769,26 @@ private fun RuntimeCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (ver.isInstalled && ver.languageServerSkipped && progress == null) {
+                    Spacer(Modifier.height((4 * uiScale).dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "No autocomplete",
+                            color = Color(0xFF8B949E),
+                            fontSize = (9 * uiScale).sp
+                        )
+                        Spacer(Modifier.width((6 * uiScale).dp))
+                        OutlinedButton(
+                            onClick = onAddLanguageServer,
+                            shape = RoundedCornerShape((4 * uiScale).dp),
+                            border = BorderStroke(1.dp, Color(0xFF238636)),
+                            contentPadding = PaddingValues(horizontal = (6 * uiScale).dp, vertical = 0.dp),
+                            modifier = Modifier.height((20 * uiScale).dp)
+                        ) {
+                            Text("Add autocomplete", fontSize = (9 * uiScale).sp, color = Color(0xFF3FB950))
+                        }
+                    }
+                }
                 if (error != null) {
                     Spacer(Modifier.height((4 * uiScale).dp))
                     Text(
@@ -816,6 +861,41 @@ private fun RuntimeCard(
             }
         }
     }
+}
+
+// ─── "Install its language server too?" ──────────────────────────────────────
+@Composable
+private fun LanguageServerDialog(
+    runtimeName: String,
+    serverName: String,
+    extensions: List<String>,
+    onChoose: (withServer: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val files = if (extensions.isEmpty()) "$runtimeName files" else extensions.joinToString(" ") { ".$it" } + " files"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Install autocomplete too?", color = Color.White) },
+        text = {
+            Text(
+                "$serverName gives $files autocomplete, error checking and go-to-definition in the editor. " +
+                    "It's an extra download.\n\nWithout it, $runtimeName still runs in the terminal, and you can " +
+                    "add autocomplete later from its card in Runtimes.",
+                color = Color(0xFFC9D1D9)
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onChoose(true) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238636))
+            ) { Text("With autocomplete", color = Color.White) }
+        },
+        dismissButton = {
+            TextButton(onClick = { onChoose(false) }) { Text("$runtimeName only", color = Color(0xFF8B949E)) }
+        },
+        containerColor = Color(0xFF161B22),
+        shape = RoundedCornerShape(8.dp)
+    )
 }
 
 // ─── Version Picker Dialog ────────────────────────────────────────────────────

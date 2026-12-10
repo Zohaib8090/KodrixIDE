@@ -13,6 +13,9 @@ import org.json.JSONObject
  * when a new *language* is added, never for new releases. Anything not listed can still
  * be installed from "All packages" in Marketplace → Runtimes.
  *
+ * A language server that is its own download goes in `lsp.packages` (Termux) or
+ * `lsp.npm`, not in the version's `packages`, so the user can choose to skip it.
+ *
  * `%install%` becomes `${install}` (the install dir) and `%node%` becomes `${node}`
  * (the Node.js built into the app) when parsed.
  */
@@ -62,9 +65,9 @@ object BuiltinCatalog {
           "rustup": "rustup isn't used in Kodrix: Rust is installed and updated from Marketplace -> Runtimes. Use rustc to compile and cargo to build/run (e.g. cargo new hello && cd hello && cargo run).",
           "rust": "There's no 'rust' command. Use rustc file.rs to compile, or cargo new / cargo run for projects."
         },
-        "lsp": { "command": ["%install%/bin/rust-analyzer"] },
+        "lsp": { "command": ["%install%/bin/rust-analyzer"], "packages": ["rust-analyzer"] },
         "verify": { "command": ["%install%/bin/rustc", "--version"] },
-        "versions": [ { "packages": ["rust", "rust-src", "rust-analyzer"], "versionPackage": "rust" } ]
+        "versions": [ { "packages": ["rust", "rust-src"], "versionPackage": "rust" } ]
       },
       "go": {
         "displayName": "Go (experimental)", "category": "Compiler", "icon": "go.png",
@@ -72,18 +75,18 @@ object BuiltinCatalog {
         "languages": { "go": "go" },
         "binaries": ["go", "gofmt", "gopls"],
         "env": { "GOROOT": "%install%/lib/go", "GOPATH": "%install%/gopath", "GOTOOLCHAIN": "local", "GOTELEMETRY": "off" },
-        "lsp": { "command": ["%install%/bin/gopls"] },
+        "lsp": { "command": ["%install%/bin/gopls"], "packages": ["gopls"] },
         "verify": { "command": ["%install%/bin/go", "version"] },
-        "versions": [ { "packages": ["golang", "gopls"], "versionPackage": "golang" } ]
+        "versions": [ { "packages": ["golang"], "versionPackage": "golang" } ]
       },
       "lua": {
         "displayName": "Lua", "category": "Runtime", "icon": "lua.png",
         "description": "Lua 5.4. Autocomplete by lua-language-server.",
         "languages": { "lua": "lua" },
         "binaries": ["lua=lua5.4", "luac=luac5.4", "lua5.4", "luac5.4"],
-        "lsp": { "command": ["%install%/share/lua-language-server/bin/lua-language-server", "--logpath=%install%/tmp/lua-ls/log", "--metapath=%install%/tmp/lua-ls/meta"] },
+        "lsp": { "command": ["%install%/share/lua-language-server/bin/lua-language-server", "--logpath=%install%/tmp/lua-ls/log", "--metapath=%install%/tmp/lua-ls/meta"], "packages": ["lua-language-server"] },
         "verify": { "command": ["%install%/bin/lua5.4", "-v"] },
-        "versions": [ { "packages": ["lua54", "lua-language-server"], "versionPackage": "lua54" } ]
+        "versions": [ { "packages": ["lua54"], "versionPackage": "lua54" } ]
       },
       "php": {
         "displayName": "PHP", "category": "Runtime", "icon": "php.png",
@@ -99,9 +102,9 @@ object BuiltinCatalog {
         "description": "Zig compiler. Autocomplete by zls. Experimental on Android.",
         "languages": { "zig": "zig", "zon": "zig" },
         "binaries": ["zig", "zls"],
-        "lsp": { "command": ["%install%/bin/zls"] },
+        "lsp": { "command": ["%install%/bin/zls"], "packages": ["zls"] },
         "verify": { "command": ["%install%/bin/zig", "version"] },
-        "versions": [ { "packages": ["zig", "zls"], "versionPackage": "zig" } ]
+        "versions": [ { "packages": ["zig"], "versionPackage": "zig" } ]
       },
       "dart": {
         "displayName": "Dart", "category": "Runtime", "icon": "dart.png",
@@ -126,8 +129,8 @@ object BuiltinCatalog {
         "languages": { "swift": "swift" },
         "binaries": ["swift", "swiftc", "sourcekit-lsp"],
         "env": { "LD_LIBRARY_PATH_PREPEND": "%install%/.swiftlibs", "LIBRARY_PATH": "%install%/.swiftlibs" },
-        "lsp": { "command": ["%install%/bin/sourcekit-lsp"] },
-        "versions": [ { "packages": ["swift", "sourcekit-lsp"], "versionPackage": "swift" } ]
+        "lsp": { "command": ["%install%/bin/sourcekit-lsp"], "packages": ["sourcekit-lsp"] },
+        "versions": [ { "packages": ["swift"], "versionPackage": "swift" } ]
       },
       "ruby": {
         "displayName": "Ruby", "category": "Runtime", "icon": "ruby.png",

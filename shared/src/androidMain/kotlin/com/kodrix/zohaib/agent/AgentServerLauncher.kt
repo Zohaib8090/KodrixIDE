@@ -100,21 +100,27 @@ class AgentServerLauncher(
 
     /**
      * Extract the bundled server from `assets/agentServer/` into
-     * `filesDir/agentServer/` on first run. Subsequent runs are a no-op
-     * because we check for the file's existence.
-     *
-     * If a future build ships a newer `server.bundled.js`, you can clear
-     * the file via `adb shell run-as com.kodrix.zohaib rm -rf files/agentServer`.
+     * `filesDir/agentServer/`. It is extracted again whenever the app is
+     * installed or updated, so a newer `server.bundled.js` (for example one
+     * with a security fix) replaces the old copy.
      */
     private fun ensureInstalled() {
         val dest = File(installDir, "server.bundled.js")
-        if (dest.exists() && dest.length() > 0) return
+        val stamp = File(installDir, ".extracted_for")
+        val appStamp = try {
+            context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+        } catch (e: Exception) {
+            ""
+        }
+        val upToDate = appStamp.isNotEmpty() && stamp.exists() && stamp.readText() == appStamp
+        if (dest.exists() && dest.length() > 0 && upToDate) return
         installDir.mkdirs()
         context.assets.open("agentServer/server.bundled.js").use { input ->
             dest.outputStream().use { output -> input.copyTo(output) }
         }
         // Make executable (defensive — some Android filesystems need it).
         dest.setExecutable(true, false)
+        if (appStamp.isNotEmpty()) stamp.writeText(appStamp)
         Log.i(TAG, "extracted agent server to ${dest.absolutePath} (${dest.length()} bytes)")
     }
 

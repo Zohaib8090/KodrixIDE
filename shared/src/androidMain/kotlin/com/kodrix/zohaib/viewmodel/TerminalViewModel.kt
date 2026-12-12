@@ -90,6 +90,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     // on a background thread while the rest of the constructor may still be running.
     private val terminalEnvLock = kotlinx.coroutines.sync.Mutex()
 
+    /** On-demand language-server install attempts per language in this app run. */
+    private val lspInstallAttempts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     private val agentServerLauncher: com.kodrix.zohaib.agent.AgentServerLauncher by lazy {
         com.kodrix.zohaib.agent.AgentServerLauncher(application)
     }
@@ -670,6 +673,22 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             !java.io.File(filesDir, "lsp/node_modules/typescript/lib/tsserver.js").exists()
 
         if (lspBin == null || tsServerMissing) {
+            // One install attempt per language per app run. A successful install
+            // re-opens the file, which lands here again; without this limit a
+            // half-installed package (npm says "up to date" but tsserver.js is
+            // still missing) reinstalled forever.
+            val attempt = lspInstallAttempts.merge(langId, 1, Int::plus) ?: 1
+            if (attempt > 1) {
+                Log.e("Kodrix", "LSP for $langId is still incomplete after an install attempt; not retrying until the app restarts")
+                android.widget.Toast.makeText(getApplication(), "Language server for $langId could not be set up. Restart the app to retry.", android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            if (tsServerMissing) {
+                // npm treats a package folder missing its files as installed, so
+                // remove it and let the install fetch it again.
+                java.io.File(filesDir, "lsp/node_modules/typescript").deleteRecursively()
+                java.io.File(filesDir, "lsp/.install_success").delete()
+            }
             Log.w("Kodrix", "LSP binary/tsserver not found for $langId, triggering on-demand install...")
             installSpecificLSP(langId, file)
             return

@@ -80,6 +80,10 @@ class AgentServerLauncher(
             // Also ensure Node can find any native modules the bundle needs.
             pb.environment().putAll(System.getenv())
             pb.environment()["NODE_PATH"] = installDir.absolutePath
+            // Node's shared libraries (libz.so.1 and friends) are copied to
+            // filesDir/lib; without this the linker fails with
+            // "library libz.so.1 not found" and the server never starts.
+            pb.environment()["LD_LIBRARY_PATH"] = File(context.filesDir, "lib").absolutePath
 
             process = pb.start()
 

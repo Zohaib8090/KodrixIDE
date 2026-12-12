@@ -475,14 +475,19 @@ fun AIChatContent(viewModel: TerminalViewModel) {
             val currentProject: String? = viewModelRef.activeProject.value
             androidx.compose.runtime.LaunchedEffect(Unit) {
                 while (true) {
-                    viewModelRef.agentServerHealthy.value = try {
-                        val conn = java.net.URL("http://127.0.0.1:3080/healthz").openConnection() as java.net.HttpURLConnection
-                        conn.connectTimeout = 1_000
-                        conn.readTimeout = 1_000
-                        val ok = conn.responseCode == 200
-                        conn.disconnect()
-                        ok
-                    } catch (_: Throwable) { false }
+                    // LaunchedEffect runs on the main thread, where network calls
+                    // throw NetworkOnMainThreadException (and were reported as
+                    // "server not healthy"), so do the request on IO.
+                    viewModelRef.agentServerHealthy.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            val conn = java.net.URL("http://127.0.0.1:3080/healthz").openConnection() as java.net.HttpURLConnection
+                            conn.connectTimeout = 1_000
+                            conn.readTimeout = 1_000
+                            val ok = conn.responseCode == 200
+                            conn.disconnect()
+                            ok
+                        } catch (_: Throwable) { false }
+                    }
                     kotlinx.coroutines.delay(2_000)
                 }
             }

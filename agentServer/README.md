@@ -123,4 +123,4 @@ Idle timer in `src/core/idle-timer.ts`:
 
 ## License
 
-MIT — same as Kodrix.
+MIT No-AI License, same as Kodrix. See [LICENSE](../LICENSE).

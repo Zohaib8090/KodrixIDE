@@ -1139,7 +1139,7 @@ fun SettingsContent(viewModel: DesktopIDEViewModel, uiScale: Float = 1f) {
             SettingsCard("About", Color(0xFF58A6FF)) {
                 SettingsInfoRow("App", "Kodrix IDE v1.2.0")
                 SettingsDivider()
-                SettingsInfoRow("License", "MIT")
+                SettingsInfoRow("License", "MIT No-AI")
                 SettingsDivider()
                 SettingsInfoRow("Author", "Zohaib8090")
             }

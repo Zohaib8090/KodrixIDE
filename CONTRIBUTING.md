@@ -129,4 +129,4 @@ built and run by one person.
 ## License
 
 By contributing, you agree that your contributions are licensed under the project's
-[MIT License](LICENSE).
+[MIT No-AI License](LICENSE).

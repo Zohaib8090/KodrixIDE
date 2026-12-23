@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="https://img.shields.io/badge/Platform-Android%2010%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white"/>
+<img src="https://img.shields.io/badge/Platform-Android%209%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white"/>
 <img src="https://img.shields.io/badge/Architecture-Multi--Arch-FF6B35?style=for-the-badge"/>
-<img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge"/>
+<img src="https://img.shields.io/badge/License-MIT%20No--AI-green?style=for-the-badge"/>
 <img src="https://img.shields.io/badge/Status-Alpha-orange?style=for-the-badge"/>
-<img src="https://img.shields.io/badge/Version-1.1.2-blue?style=for-the-badge"/>
+<img src="https://img.shields.io/badge/Version-2.0.0-blue?style=for-the-badge"/>
 <img src="https://img.shields.io/github/stars/Zohaib8090/KodrixIDE?style=for-the-badge&color=blue"/>
 
 <br/>
@@ -16,7 +16,7 @@
 
 **Code from anywhere. Build for everywhere.**
 
-*Built by [@Zohaib8090](https://github.com/Zohaib8090) — 17 years old, Karachi, Pakistan*
+*Built by [@Zohaib8090](https://github.com/Zohaib8090) — Karachi, Pakistan*
 
 [Website](https://kodrixide.duckdns.org) · [Download APK](https://github.com/Zohaib8090/KodrixIDE/releases) · [Report Bug](https://github.com/Zohaib8090/KodrixIDE/issues) · [Request Feature](https://github.com/Zohaib8090/KodrixIDE/discussions)
 
@@ -41,7 +41,7 @@ Clone a repo, install npm packages, interpret Python scripts, compile low-level 
 3. Open the downloaded APK and tap **Install**
 4. Open Kodrix and start coding
 
-> **Minimum requirements:** Android 10+ (API 29) · Universal Architecture Support · ~500MB free storage · 4GB RAM recommended
+> **Minimum requirements:** Android 9+ (API 28) · Universal Architecture Support · ~500MB free storage · 4GB RAM recommended
 
 ---
 
@@ -178,8 +178,8 @@ Kodrix
 ```bash
 git clone https://github.com/Zohaib8090/KodrixIDE.git
 cd KodrixIDE
-./gradlew assembleRelease
-# APK output: app/build/outputs/apk/release/
+./gradlew :androidApp:assembleRelease
+# APK output: androidApp/build/outputs/apk/release/
 ```
 
 ---
@@ -244,13 +244,19 @@ Open an issue on GitHub with steps to reproduce.
 
 ## License
 
-MIT License — see [LICENSE](LICENSE) for details.
+Copyright (c) 2024-2026 Zohaib Baig. Released under the [MIT No-AI License](LICENSE): the MIT terms plus one restriction.
+You may use, copy, change and share Kodrix, but you may not train AI models on it or feed its code to AI tools.
+Because of that restriction it is not the standard MIT License and not open source by the usual definition.
+
+Versions released before this change stay under their earlier license (MIT).
+
+Bundled tools and libraries (Node.js, Python, libgit2, OpenSSL, the Termux terminal library and others) keep their own licenses.
 
 ---
 
 <div align="center">
 
-Made with ❤️ by a 17-year-old developer from Karachi, Pakistan
+Made with ❤️ by a solo developer from Karachi, Pakistan
 
 If Kodrix helps you, consider [sponsoring](https://github.com/sponsors/Zohaib8090)
 

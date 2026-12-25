@@ -4,17 +4,19 @@
 set -euo pipefail
 api="$1"; name="${2:-kodrix}"
 sdk="$ANDROID_HOME"
+# Without this, avdmanager writes to a folder where the emulator does not look.
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 manager=$(find "$sdk" -type f -name sdkmanager | sort -V | tail -n1)
 image="system-images;android-$api;google_apis;x86_64"
 yes | "$manager" --licenses > /dev/null || true
 "$manager" --install "$image" emulator platform-tools > /dev/null
 echo no | "$(dirname "$manager")/avdmanager" create avd --force -n "$name" -k "$image" -d pixel_6 > /dev/null
-config="$HOME/.android/avd/$name.avd/config.ini"
-[ -f "$config" ] || config=$(find "$HOME" -path "*$name.avd/config.ini" 2>/dev/null | head -n1)
+config="$ANDROID_AVD_HOME/$name.avd/config.ini"
 printf 'disk.dataPartition.size=8G\nhw.ramSize=4096\nhw.keyboard=yes\n' >> "$config"
 nohup "$sdk/emulator/emulator" -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -camera-back none -camera-front none > emulator.log 2>&1 &
-timeout 60 adb wait-for-device
+timeout 90 adb wait-for-device || { tail -n 40 emulator.log; exit 1; }
 for _ in $(seq 150); do
   [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
   sleep 2

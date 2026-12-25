@@ -1,4 +1,4 @@
-cd $D; mkdir -p home tmp proj
+cd $D || exit 1; mkdir -p home tmp proj
 grep Seccomp: /proc/self/status; id -Z; getprop ro.build.version.release; uname -m
 L=$D/ld-musl.so
 export HOME=$D/home CLAUDE_CODE_TMPDIR=$D/tmp TMPDIR=$D/tmp DISABLE_AUTOUPDATER=1 CLAUDE_ENV_FILE=$D/env.sh SHELL=$D/bin/bash PATH=$D/bin:$PATH

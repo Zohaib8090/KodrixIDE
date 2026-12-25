@@ -17,6 +17,7 @@ public class Main extends Activity {
                 ProcessBuilder p = new ProcessBuilder("/system/bin/sh", dir + "/test.sh").directory(dir).redirectErrorStream(true).redirectOutput(new File(dir, "out.txt"));
                 p.environment().put("D", dir.getPath());
                 p.environment().put("PROXY", "http://127.0.0.1:" + server.getLocalPort());
+                try (FileWriter w = new FileWriter(new File(dir, "proxy.txt"))) { w.write("http://127.0.0.1:" + server.getLocalPort()); }
                 int code = p.start().waitFor();
                 try (FileWriter w = new FileWriter(new File(dir, "done.txt"))) { w.write("exit " + code + "\n"); }
             } catch (Exception e) {

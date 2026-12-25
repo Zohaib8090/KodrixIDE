@@ -33,5 +33,10 @@ printf '#!/system/bin/sh\nLD_LIBRARY_PATH=/data/data/%s/files/lib exec /data/dat
 node ../fake-api.js > api.log & adb reverse tcp:9911 tcp:9911
 adb logcat -c; adb shell am start -n $P/.Main
 for _ in $(seq 100); do adb shell run-as $P cat files/done.txt 2>/dev/null && break; sleep 3; done
-echo "------ on the device"; adb shell run-as $P cat files/out.txt; echo "------ stand-in API"; cat api.log
+echo "------ on the device"; adb shell run-as $P cat files/out.txt; 
+# Android lets an app make folders only through the newer call that ARM programs use. The x86 build uses the
+# old one, so the rest is tried as the same user without that filter.
+echo "------ on the device, as the app's user without the call filter"
+adb shell "run-as $P sh -c 'export D=/data/data/$P/files; export PROXY=\$(cat \$D/proxy.txt); sh \$D/test.sh'" 2>&1
+echo "------ stand-in API"; cat api.log
 echo "------ log"; adb logcat -d | grep -iE 'seccomp|avc: denied.*claude|SIGSYS|Fatal signal' | tail -20 || true

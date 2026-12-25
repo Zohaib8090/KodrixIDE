@@ -156,7 +156,7 @@ jobs:
       - name: Install 1.1.2, then update it
         env:
           KODRIX_SHOTS: update
-        run: python3 tools/device-tests/update.py before/old.apk "release/kodrix-${{ needs.build.outputs.version }}-x86_64.apk"
+        run: tools/ci/steps.sh tools/device-tests/update.py before/old.apk "release/kodrix-${{ needs.build.outputs.version }}-x86_64.apk"
       - name: App log
         if: always()
         run: timeout 30 adb logcat -d '*:W' | grep -iE 'kodrix|AndroidRuntime' | tail -n 150 || true

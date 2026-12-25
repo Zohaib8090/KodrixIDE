@@ -26,4 +26,4 @@ for s in window_animation_scale transition_animation_scale animator_duration_sca
 done
 adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell input keyevent 82
-adb shell getprop ro.build.version.release
+echo "READY: Android $(adb shell getprop ro.build.version.release)"

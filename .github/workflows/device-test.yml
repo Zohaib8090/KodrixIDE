@@ -38,6 +38,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 
       # The emulator starts while Gradle builds, so neither waits for the other.
       - name: Start the emulator in the background
@@ -53,13 +54,12 @@ jobs:
 
       - name: Install the app
         run: |
-          for _ in $(seq 120); do
-            [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+          for _ in $(seq 60); do
+            grep -q READY emulator-start.log && break
             sleep 3
           done
           cat emulator-start.log
-          ls -la androidApp/build/outputs/apk/debug/
-          adb install -g "$(ls androidApp/build/outputs/apk/debug/*x86_64*.apk | head -n1)"
+          adb install -g "$(find androidApp/build -name '*x86_64*.apk' | head -n1)"
 
       - name: Open every screen
         run: KODRIX_SHOTS=screens python3 tools/device-tests/screens.py

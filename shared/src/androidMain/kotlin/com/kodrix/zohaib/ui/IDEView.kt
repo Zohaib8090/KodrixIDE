@@ -3,7 +3,6 @@ package com.kodrix.zohaib.ui
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -21,6 +20,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -32,9 +32,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,14 +95,14 @@ private fun Workspace(viewModel: TerminalViewModel) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 EditorArea(viewModel, browserOpen)
                 if (!docked) {
-                    AnimatedVisibility(sidebarOpen, enter = fadeIn(), exit = fadeOut()) {
+                    androidx.compose.animation.AnimatedVisibility(sidebarOpen, enter = fadeIn(), exit = fadeOut()) {
                         Box(
                             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(
                                 interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close panel"
                             ) { viewModel.toggleSidebar(false) }
                         )
                     }
-                    AnimatedVisibility(sidebarOpen, enter = slideInHorizontally { -it }, exit = slideOutHorizontally { -it }) {
+                    androidx.compose.animation.AnimatedVisibility(sidebarOpen, enter = slideInHorizontally { -it }, exit = slideOutHorizontally { -it }) {
                         Box(Modifier.width(panelWidth).fillMaxHeight().onFocusChanged { sidebarFocused = it.hasFocus }) { SidePanel(viewModel) }
                     }
                 }

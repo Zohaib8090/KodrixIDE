@@ -8,13 +8,13 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
   echo no | "$(dirname "$manager")/avdmanager" create avd --force -n t -k "$image" -d pixel_6 >/dev/null
   c=$(find "$HOME" -path '*/t.avd/config.ini' | head -1); printf 'disk.dataPartition.size=8G\nhw.ramSize=6144\nhw.cpu.ncore=4\n' >> "$c"
   nohup "$sdk/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 & ) 2>/dev/null &
-run=$(cat "$here/appui/build"); id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=50" --jq '.artifacts[]|select(.name=="kodrix-debug-apk-x86_64").id')
-gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > a.zip && unzip -q a.zip && ls -l *.apk; wait %1
+get(){ id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/artifacts?per_page=50" --jq ".artifacts[]|select(.name==\"$2\").id"); gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > a.zip && unzip -q a.zip && rm a.zip; }
+get "$(cat "$here/appui/build")" kodrix-test-emulator; get "$(cat "$here/appui/usual")" kodrix-debug-apk-x86_64; ls -l *.apk; wait %1
 timeout 200 adb wait-for-device; for _ in $(seq 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
-for _ in 1 2 3 4 5; do adb install -g *.apk && break; sleep 5; done
+for _ in 1 2 3 4 5; do adb install -g kodrix-debug-x86_64.apk && break; sleep 5; done; adb install -g kodrix-test-x86_64.apk; echo "installed side by side:"; adb shell pm list packages | grep kodrix
 node "$here/appui/api.js" > api.log 2>&1 & adb reverse tcp:9911 tcp:9911
 for a in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $a 0; done
-P=com.kodrix.zohaib; n=0; adb logcat -c
+P=com.kodrix.zohaib.test; n=0; adb logcat -c
 dump(){ adb exec-out uiautomator dump /dev/tty 2>/dev/null > ui.xml; }
 texts(){ grep -oE '(text|content-desc)="[^"]+"' ui.xml | cut -d'"' -f2 | paste -sd'|' | cut -c1-900; }
 shot(){ n=$((n+1)); adb exec-out screencap -p > "$here/shots/$(printf %02d $n)-$1.png"; dump; echo "[$1] $(texts)"; }
@@ -33,7 +33,7 @@ P
 ); if [ -n "$b" ]; then adb shell input tap $b; miss=0; sleep 1; return 0; fi; sleep 1; done; miss=$((${miss:-0}+1)); shot "missing"; echo "!! no '$1' on the screen"; [ $miss -ge 3 ] && finish; return 1; }
 type_(){ adb shell input text "'$(echo "$1" | sed 's/ /%s/g')'"; sleep 2; adb shell input keyevent 111; sleep 1; }
 waitfor(){ for _ in $(seq "$2"); do dump; grep -q "$1" ui.xml && return 0; sleep 2; done; echo "!! '$1' didn't come: $(texts)"; return 1; }
-adb shell am start -W -n $P/.MainActivity | grep -i total; waitfor 'Accept\|Start coding' 60; shot start
+adb shell am start -W -n $P/com.kodrix.zohaib.MainActivity | sed 's/TotalTime/TotalTime/' | grep -i total; waitfor 'Accept\|Start coding' 60; shot start
 tap 'Start coding'; tap 'I Understand'; sleep 1; adb shell run-as $P mkdir -p files/projects/demo; sleep 2; shot editor
 tap 'Projects'; tap 'Refresh List'; tap '📁 demo' -1; sleep 2; tap 'AI Assistant'; sleep 2; shot ai-empty
 if [ "$PART" = chat ]; then

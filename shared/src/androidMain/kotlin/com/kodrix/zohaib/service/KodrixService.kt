@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
@@ -25,9 +26,21 @@ class KodrixService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d("KodrixService", "Service starting...")
         
-        // Start as foreground service to prevent system freezing
-        val notification = createNotification()
-        startForeground(NOTIFICATION_ID, notification)
+        // Start as foreground service to prevent system freezing. This always comes first,
+        // even when a stop is already waiting: Android crashes the app otherwise.
+        try {
+            startForeground(NOTIFICATION_ID, createNotification())
+        } catch (e: IllegalStateException) {
+            // Newer Android versions can refuse this when the app is in the background.
+            Log.e("KodrixService", "Could not enter the foreground", e)
+        }
+
+        if (!gate.onForeground()) {
+            // Stopped while starting, or restarted by the system with no work left.
+            Log.d("KodrixService", "No longer needed, stopping")
+            stopSelf(startId) // keeps running if a newer start has arrived
+            return START_NOT_STICKY
+        }
 
         // Acquire WakeLock to keep CPU running when screen is off
         acquireWakeLock()
@@ -37,6 +50,7 @@ class KodrixService : Service() {
 
     override fun onDestroy() {
         Log.d("KodrixService", "Service destroying...")
+        gate.onDestroyed()
         releaseWakeLock()
         super.onDestroy()
     }
@@ -87,5 +101,33 @@ class KodrixService : Service() {
             wakeLock?.release()
         }
         wakeLock = null
+    }
+
+    companion object {
+        private val gate = ForegroundStartGate()
+
+        @Synchronized
+        fun start(context: Context) {
+            val intent = Intent(context, KodrixService::class.java)
+            try {
+                when (gate.requestStart()) {
+                    ForegroundStartGate.Start.FOREGROUND -> context.startForegroundService(intent)
+                    // Already in the foreground: this only renews the wake lock.
+                    ForegroundStartGate.Start.PLAIN -> context.startService(intent)
+                    ForegroundStartGate.Start.NONE -> Unit
+                }
+            } catch (e: IllegalStateException) {
+                gate.onStartFailed()
+                Log.e("KodrixService", "Could not start the background service", e)
+            }
+        }
+
+        /** Safe to call at any time, also right after [start]. */
+        @Synchronized
+        fun stop(context: Context) {
+            if (gate.requestStop()) {
+                context.stopService(Intent(context, KodrixService::class.java))
+            }
+        }
     }
 }

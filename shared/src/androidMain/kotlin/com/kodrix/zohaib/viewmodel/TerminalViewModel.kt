@@ -24,8 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableStateListOf
-import android.content.Intent
-import android.os.Build
 import com.kodrix.zohaib.service.KodrixService
 import org.json.JSONObject
 import org.json.JSONArray
@@ -49,15 +47,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val isUpdating = _isUpdatingBinaries.value
         
         if (hasTerminals || isInstalling || isUpdating) {
-            val intent = Intent(getApplication(), KodrixService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                getApplication<Application>().startForegroundService(intent)
-            } else {
-                getApplication<Application>().startService(intent)
-            }
+            KodrixService.start(getApplication())
         } else {
-            val intent = Intent(getApplication(), KodrixService::class.java)
-            getApplication<Application>().stopService(intent)
+            KodrixService.stop(getApplication())
         }
     }
     private val _activeInstanceIndex = MutableStateFlow(0)
@@ -3337,7 +3329,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val content = file.readText()
+                val content = readTextUpTo(file, MAX_EDITOR_FILE_BYTES)
+                if (content == null) {
+                    val limitMb = MAX_EDITOR_FILE_BYTES / (1024 * 1024)
+                    showOpenFileError("${file.name} is too big to open in the editor (limit $limitMb MB)")
+                    return@launch
+                }
                 withContext(Dispatchers.Main) {
                     val newTab = EditorTab(file, TextFieldValue(content, TextRange(0)))
                     _openTabs.value = _openTabs.value + newTab
@@ -3347,8 +3344,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 }
             } catch (e: Exception) {
                 Log.e("Kodrix", "Failed to read file", e)
+            } catch (e: OutOfMemoryError) {
+                Log.e("Kodrix", "Not enough memory to open ${file.name}", e)
+                showOpenFileError("Not enough memory to open ${file.name}")
             }
         }
+    }
+
+    private suspend fun showOpenFileError(message: String) = withContext(Dispatchers.Main) {
+        android.widget.Toast.makeText(getApplication(), message, android.widget.Toast.LENGTH_LONG).show()
     }
 
     fun switchTab(viewportId: Int, tabIndex: Int) {
@@ -4119,8 +4123,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         super.onCleared()
         aiManager.stopEngine()
         // Stop foreground service
-        val intent = Intent(getApplication(), KodrixService::class.java)
-        getApplication<Application>().stopService(intent)
+        KodrixService.stop(getApplication())
 
         // Destroy logcat process
         logcatProcess?.destroy()

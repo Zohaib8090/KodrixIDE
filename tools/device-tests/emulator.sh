@@ -13,7 +13,7 @@ yes | "$manager" --licenses > /dev/null || true
 "$manager" --install "$image" emulator platform-tools > /dev/null
 echo no | "$(dirname "$manager")/avdmanager" create avd --force -n "$name" -k "$image" -d pixel_6 > /dev/null
 config="$ANDROID_AVD_HOME/$name.avd/config.ini"
-printf 'disk.dataPartition.size=8G\nhw.ramSize=4096\nhw.keyboard=yes\n' >> "$config"
+printf 'disk.dataPartition.size=8G\nhw.ramSize=4096\nhw.keyboard=no\n' >> "$config"
 nohup "$sdk/emulator/emulator" -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -camera-back none -camera-front none > emulator.log 2>&1 &
 timeout 90 adb wait-for-device || { tail -n 40 emulator.log; exit 1; }
@@ -26,6 +26,9 @@ done
 for s in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$s" 0
 done
-adb shell settings put secure show_ime_with_hard_keyboard 0
+# The on-screen keyboard, as on a phone.
+adb shell settings put secure show_ime_with_hard_keyboard 1
+# The launcher is slow to start here, and its "isn't responding" message would cover the app.
+adb shell settings put global hide_error_dialogs 1
 adb shell input keyevent 82
 echo "READY: Android $(adb shell getprop ro.build.version.release)"

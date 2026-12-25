@@ -53,7 +53,7 @@ def make_project():
         tap_at(clone.center[0] - 84, clone.center[1])
     shot("03-new-project")
     tap("my-project")
-    type_text("demo")
+    fill("demo")
     tap("Create", wait=3)
 
 

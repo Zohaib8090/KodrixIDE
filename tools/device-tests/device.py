@@ -103,6 +103,13 @@ def type_text(text, wait=0.5):
     time.sleep(wait)
 
 
+def fill(text):
+    """Types into a field and waits for all of it: a busy emulator shows the letters late."""
+    type_text(text)
+    if not find(text, contains=True, timeout=15):
+        raise AssertionError(f"the field did not get {text!r}")
+
+
 def key(code, wait=0.5):
     sh(f"input keyevent {code}")
     time.sleep(wait)
@@ -111,7 +118,10 @@ def key(code, wait=0.5):
 def hide_keyboard():
     """Back closes the keyboard, but without one it would leave the app."""
     if "mInputShown=true" in sh("dumpsys input_method"):
-        key("BACK", 1)
+        key("BACK", 1.5)
+    if PKG not in sh("dumpsys window | grep mCurrentFocus"):
+        launch()  # Android had only a thin bar up, which lets Back through
+        time.sleep(1.5)
 
 
 def open_panel(label, inside, wait=1.5):
@@ -148,6 +158,14 @@ def launch():
     sh(f"am start -W -n {PKG}/{PKG}.MainActivity", timeout=90)
 
 
+def visible():
+    """The first texts on screen, to tell from a log what a failed step was looking at."""
+    try:
+        return ", ".join([n.text for n in read_screen() if n.text][:12])[:300] or "nothing"
+    except Exception as e:
+        return f"unknown ({type(e).__name__})"
+
+
 class Report:
     """Runs named steps, keeps going after a failure and prints one line for each."""
 
@@ -159,7 +177,7 @@ class Report:
             detail = fn()
             self.results.append((name, True, detail or ""))
         except Exception as e:  # a failed step must not hide the ones after it
-            self.results.append((name, False, f"{type(e).__name__}: {e}"))
+            self.results.append((name, False, f"{type(e).__name__}: {e}; on screen: {visible()}"))
             shot("failed-" + re.sub(r"\W+", "-", name.lower()))
         ok, detail = self.results[-1][1:]
         print(("PASS  " if ok else "FAIL  ") + name + (f"  ({detail})" if detail else ""), flush=True)

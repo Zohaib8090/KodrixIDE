@@ -1582,7 +1582,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     /** A path as typed in the terminal: short from the home folder, so the line fits a phone. */
     private fun shellPath(path: String): String {
         val home = getApplication<Application>().filesDir.absolutePath + "/"
-        return if (path.startsWith(home)) "~/" + ProjectFiles.shellQuote(path.removePrefix(home)) else ProjectFiles.shellQuote(path)
+        val short = path.removePrefix(home)
+        val plain = short.all { it.isLetterOrDigit() || it in "._/-" }
+        return (if (path.startsWith(home)) "~/" else "") + if (plain) short else ProjectFiles.shellQuote(short)
     }
 
     fun openInTerminal(file: java.io.File) {

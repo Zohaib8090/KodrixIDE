@@ -42,7 +42,7 @@ tap 'https://example.com'; type_ 'http://localhost:9911/v1'; tap 'API key, if'; 
 tap 'Connect' -1; sleep 4; shot connected
 tap 'Back to the chat'; tap 'Ask, or say'; type_ 'what is a closure'; shot typing; tap 'Send'; sleep 4; shot question
 tap 'Ask, or say'; type_ 'build a small script'; tap 'Send'; sleep 4; shot asks-to-write
-tap 'Allow'; sleep 3; shot asks-to-run; tap 'Run'; sleep 6; shot asks-to-edit; tap 'Allow'; sleep 3; tap 'Run'; sleep 6; shot done
+tap 'Allow'; sleep 3; shot asks-to-run; tap 'Run' -1; sleep 6; shot asks-to-edit; tap 'Allow'; sleep 3; tap 'Run' -1; sleep 6; shot done
 tap 'Full screen'; sleep 1; shot full; tap 'Ask every time'; shot modes; tap 'Bypass permissions'; shot bypass-warning; tap 'Bypass' -1; sleep 1; shot bypass-on
 tap 'New chat'; sleep 1; shot new-chat; tap 'New chat'; sleep 1; shot chats; adb shell input keyevent 4
 echo "------ the file on the device"; adb shell run-as $P cat files/projects/demo/app.js
@@ -56,6 +56,8 @@ if f:
 P
 ); adb shell input tap $b; sleep 1; adb shell input swipe 540 1900 540 300 300; sleep 1; shot programs-on
 tap 'Install SDK'; sleep 5; shot installing; for _ in $(seq 50); do dump; grep -qE ', (not )?signed in|start here|Try it|be reached|No space' ui.xml && break; sleep 4; done; shot installed
-tap 'Sign in' -1; sleep 15; shot sign-in; adb shell dumpsys activity activities | grep -m3 -E 'ResumedActivity|dat=' | sed -E 's/(code_challenge|state)=[^& ]*/\1=…/g'
+tap 'Sign in' -1; sleep 8; shot sign-in
+# Android's filter for x86 blocks old system calls that ARM programs don't have. The same user without that filter starts the same sign-in; Kodrix has to open its page.
+adb shell "run-as $P sh -c 'cd files; . ./init.sh; (sleep 8 | sh claude-code/claude.sh auth login --claudeai 2>&1 | grep -v http)'"; sleep 2; shot sign-in-page; adb shell dumpsys activity activities | grep -m3 -E 'ResumedActivity|dat=' | sed -E 's/(code_challenge|state)=[^& ]*/\1=…/g'
 fi
 finish

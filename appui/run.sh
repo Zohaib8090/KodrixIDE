@@ -58,6 +58,8 @@ P
 tap 'Install SDK'; sleep 5; shot installing; for _ in $(seq 50); do dump; grep -qE ', (not )?signed in|start here|Try it|be reached|No space' ui.xml && break; sleep 4; done; shot installed
 tap 'Sign in' -1; sleep 8; shot sign-in
 # Android's filter for x86 blocks old system calls that ARM programs don't have. The same user without that filter starts the same sign-in; Kodrix has to open its page.
-adb shell "run-as $P sh -c 'cd files; . ./init.sh; (sleep 8 | sh claude-code/claude.sh auth login --claudeai 2>&1 | grep -v http)'"; sleep 2; shot sign-in-page; adb shell dumpsys activity activities | grep -m3 -E 'ResumedActivity|dat=' | sed -E 's/(code_challenge|state)=[^& ]*/\1=…/g'
+timeout 14 adb shell "run-as $P sh -c 'cd files; . ./init.sh; (sleep 10 | timeout 11 sh claude-code/claude.sh auth login --claudeai 2>&1 | grep -v http)'"
+echo "------ pages the app opened"; adb logcat -d | grep -E "START u0.*VIEW" | sed -E 's/dat=(https:..[^/ ]*).*/dat=\1/' | tail -3
+shot sign-in-page; adb shell dumpsys activity activities | grep -m3 -E 'ResumedActivity|dat=' | sed -E 's/(code_challenge|state)=[^& ]*/\1=…/g'
 fi
 finish

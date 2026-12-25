@@ -77,8 +77,9 @@ Clone a repo, install npm packages, run Python scripts, compile C files, ask an 
 - **Files:** create, rename, copy, move and delete, without ever replacing a file by accident
 - **Import and export** projects as ZIP files
 
-### AI assistant
-- Chat with Google Gemini about your code, and an agent mode that works in your project
+### AI coding agent
+- **Does the work:** edits files, runs commands, reads the errors and fixes them. Each chat has its own permission mode (ask every time, edit automatically, bypass)
+- **Your own AI account:** add an API key for OpenRouter, Anthropic, OpenAI, Google and others, or your own server's address. Keys are stored encrypted on the device
 
 ---
 
@@ -103,9 +104,8 @@ Kodrix
 ├── androidApp/     Android app: activity, native code, bundled binaries (jniLibs/)
 │   └── cpp/        PTY, and the shim that lets downloaded programs start on Android 10+
 ├── shared/         Kotlin Multiplatform + Compose
-│   ├── commonMain  editor, language server client, git, files (unit tested)
+│   ├── commonMain  editor, language server client, AI agent, git, files (unit tested)
 │   └── androidMain screens, terminal, language installer
-├── agentServer/    Local Node server between the AI agent and its providers
 └── tools/          Emulator tests and release scripts
 ```
 
@@ -156,7 +156,7 @@ Releases are described in [documents/RELEASING.md](documents/RELEASING.md).
 - [x] Installable languages with autocomplete
 - [x] Multi-Architecture binary build profiles
 - [x] LSP autocomplete (Python `pylsp`, JS/TS, HTML, CSS, JSON, Bash)
-- [x] Integrated AI Agent loop (Gemini interface layer)
+- [x] Integrated AI coding agent 
 - [x] Native C/C++ cross-compiler toolchain (Clang 21 + clangd LSP)
 - [ ] React Native support
 - [ ] Flutter support
@@ -182,7 +182,7 @@ Open an issue on GitHub with steps to reproduce.
 
 - [Termux](https://termux.dev/) — Terminal emulator library and language packages
 - [Node.js](https://nodejs.org/) — JavaScript runtime
-- [Google Gemini](https://deepmind.google/technologies/gemini/) — AI Agent infrastructure
+- [musl](https://musl.libc.org/) — C library used to start programs built for it
 - [bore](https://github.com/ekzhang/bore) — Port forwarding
 - [XZ for Java](https://tukaani.org/xz/java.html) — Pure-Java XZ decompression for Clang toolchain install
 

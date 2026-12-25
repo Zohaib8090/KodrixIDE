@@ -132,7 +132,7 @@ fun UnsavedDialog(viewModel: TerminalViewModel) {
 fun ThirdPartyServicesDialog(onAccept: () -> Unit) {
     KodrixDialog("What Kodrix connects to", "Got it", onConfirm = onAccept, onDismiss = onAccept, dismiss = "Close") {
         Service("GitHub", "Signing in, cloning and pushing, and checking for new versions of Kodrix.")
-        Service("Google Gemini", "The AI assistant. It sees what you send it.")
+        Service("AI services you add", "Get your messages and the project files the AI reads, under your own account with them.")
         Service("bore.pub", "Makes a local port reachable from outside while you forward it.")
         Service("npm and Termux", "Packages, languages and tools you install.")
         Service("Firebase", "Usage numbers, your phone model and crash reports.")

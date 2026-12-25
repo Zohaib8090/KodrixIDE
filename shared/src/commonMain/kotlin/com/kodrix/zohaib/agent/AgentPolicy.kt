@@ -2,11 +2,11 @@ package com.kodrix.zohaib.agent
 
 import kotlinx.serialization.json.JsonObject
 
-/** How much the agent does without asking. */
+/** How much the agent does without asking. Each session has its own, and a new session starts with [ASK]. */
 enum class AgentMode(val label: String, val explanation: String) {
-    ASK("Ask first", "Every edit and command waits for you"),
-    AUTO("Auto", "Edits files and runs project commands. Asks before installs, deletes, git changes and anything outside the project"),
-    FULL("Full access", "Never asks, whatever the command does"),
+    ASK("Ask every time", "Every edit and command waits for you"),
+    EDIT("Edit automatically", "Edits project files and runs the project's own checks. Asks before other commands and deletes"),
+    FULL("Bypass permissions", "Never asks. It can delete files, install packages and send data without telling you first"),
 }
 
 sealed class Decision {
@@ -15,9 +15,8 @@ sealed class Decision {
 }
 
 /**
- * Decides what needs the user's yes. The three modes and the list of risky commands come from Zohara
- * Agent's policy.rs. In Auto a command must also be on a list of known project commands: a list of
- * dangerous words alone always misses some.
+ * Decides what needs the user's yes. The idea of the modes and the list of risky commands come from
+ * Zohara Agent's policy.rs. The reason that goes with a question says what is special about the step.
  */
 class AgentPolicy {
     private val allowed = HashSet<String>()
@@ -26,7 +25,10 @@ class AgentPolicy {
     fun remember(command: String) { allowed.add(normalize(command)) }
     fun forgetAll() = allowed.clear()
 
-    fun decide(mode: AgentMode, tool: Tool, args: JsonObject): Decision {
+    /** [checks] are the test, lint and build commands found in the project; editing automatically includes running them. */
+    fun decide(mode: AgentMode, tool: Tool, args: JsonObject, checks: Collection<String> = emptyList()): Decision {
+        // Another project is always the user's to open, whatever the mode.
+        if (tool.kind == ToolKind.GRANT) return Decision.Ask(tool.reason(args) ?: "it reaches beyond this project")
         if (mode == AgentMode.FULL) return Decision.Allow
         return when (tool.kind) {
             ToolKind.READ -> {
@@ -46,11 +48,12 @@ class AgentPolicy {
                     normalize(cmd) in allowed -> Decision.Allow
                     risk != null -> Decision.Ask(risk)
                     isReadOnly(cmd) -> Decision.Allow
-                    mode == AgentMode.ASK -> Decision.Ask("it runs a command")
-                    else -> Decision.Allow
+                    mode == AgentMode.EDIT && checks.any { normalize(it) == normalize(cmd) } -> Decision.Allow
+                    else -> Decision.Ask("it runs a command")
                 }
             }
-            ToolKind.INTERNAL -> Decision.Allow
+            ToolKind.APP -> tool.reason(args)?.let { Decision.Ask(it) } ?: Decision.Allow
+            ToolKind.INTERNAL, ToolKind.GRANT -> Decision.Allow
         }
     }
 

@@ -79,7 +79,7 @@ class CommandRunner(private val builder: (script: String) -> ProcessBuilder) {
         try {
             while (isActive && alive(process) && System.nanoTime() < deadline) delay(25)
             if (alive(process)) {
-                killTree(process, pid())
+                ProcessTree.kill(process, pid())
                 pump.join(1_000)
                 return@withContext CommandResult(out.text(), null, timedOut = true)
             }
@@ -87,7 +87,7 @@ class CommandRunner(private val builder: (script: String) -> ProcessBuilder) {
             pump.join(1_500)
             CommandResult(out.text(), process.exitValue())
         } finally {
-            if (alive(process)) killTree(process, pid())
+            if (alive(process)) ProcessTree.kill(process, pid())
         }
     }
 
@@ -112,7 +112,7 @@ class CommandRunner(private val builder: (script: String) -> ProcessBuilder) {
 
     fun stop(id: Int): String {
         val b = background.remove(id) ?: throw IllegalArgumentException("There is no background process $id")
-        if (alive(b.process)) killTree(b.process, b.pid())
+        if (alive(b.process)) ProcessTree.kill(b.process, b.pid())
         return "Stopped background process $id (${b.command.take(80)})"
     }
 
@@ -154,8 +154,25 @@ class CommandRunner(private val builder: (script: String) -> ProcessBuilder) {
         return Triple(process, pump) { pid }
     }
 
-    /** Kills the shell and everything it started; killing only the shell would leave a dev server behind. */
-    private fun killTree(process: Process, pid: Int?) {
+    private fun alive(p: Process) = ProcessTree.isAlive(p)
+
+    private companion object {
+        const val PID_MARK = ProcessTree.PID_MARK
+        val QUIET_ENV = mapOf(
+            "CI" to "1", "TERM" to "dumb", "NO_COLOR" to "1", "PAGER" to "cat", "GIT_PAGER" to "cat",
+            "GIT_TERMINAL_PROMPT" to "0", "GIT_EDITOR" to "true", "npm_config_fund" to "false", "npm_config_audit" to "false",
+        )
+    }
+}
+
+/** Ends a program together with everything it started; ending only the first would leave a dev server behind. */
+internal object ProcessTree {
+    /** A shell prints this and its pid as its first line: Process has no pid() on Android. */
+    const val PID_MARK = "__kodrix_pid="
+
+    fun isAlive(p: Process): Boolean = try { p.exitValue(); false } catch (_: IllegalThreadStateException) { true }
+
+    fun kill(process: Process, pid: Int?) {
         if (pid != null) {
             val parents = HashMap<Int, MutableList<Int>>()
             File("/proc").listFiles()?.forEach { d ->
@@ -172,15 +189,5 @@ class CommandRunner(private val builder: (script: String) -> ProcessBuilder) {
             } catch (_: Exception) { }
         }
         process.destroy()
-    }
-
-    private fun alive(p: Process): Boolean = try { p.exitValue(); false } catch (_: IllegalThreadStateException) { true }
-
-    private companion object {
-        const val PID_MARK = "__kodrix_pid="
-        val QUIET_ENV = mapOf(
-            "CI" to "1", "TERM" to "dumb", "NO_COLOR" to "1", "PAGER" to "cat", "GIT_PAGER" to "cat",
-            "GIT_TERMINAL_PROMPT" to "0", "GIT_EDITOR" to "true", "npm_config_fund" to "false", "npm_config_audit" to "false",
-        )
     }
 }

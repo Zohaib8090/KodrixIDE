@@ -29,5 +29,5 @@ fun androidAgentProject(context: Context, root: File, editorProblems: suspend (F
                 }
             }
     }
-    return AgentProject(files, runner) { path -> editorProblems(files.resolve(path)) }
+    return AgentProject(files, runner, root.name) { path -> editorProblems(files.resolve(path)) }
 }

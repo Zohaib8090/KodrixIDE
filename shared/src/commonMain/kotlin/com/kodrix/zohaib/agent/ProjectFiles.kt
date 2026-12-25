@@ -194,6 +194,12 @@ class ProjectFiles(root: File) {
     }
 
     @Synchronized
+    /** For another program that is about to change [f] itself, so that the change shows and can be undone. */
+    fun aboutToChange(f: File) {
+        val c = f.canonicalFile
+        if (c.path.startsWith(root.path + File.separator)) remember(c)
+    }
+
     private fun remember(f: File) {
         if (f.path !in originals) originals[f.path] = if (f.isFile) f.readBytes() else null
     }

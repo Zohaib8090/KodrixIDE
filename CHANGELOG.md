@@ -15,8 +15,10 @@
 - A Problems tab lists every error in the open files, and a tap takes you there.
 
 ### AI agent
-- Agent mode can now finish work: it reads and edits the files of your project, runs commands and sees what they return.
-- You choose how much it may do without asking, and can take back its file changes.
+- The agent now does the work: it reads and edits the files of your project, runs commands, sees the errors and fixes them.
+- Add your own key for OpenRouter, Anthropic, OpenAI, Google and others. Keys are stored encrypted on the phone.
+- You choose how much it may do without asking, and can take back its file changes. Chats are saved.
+- The Gemini sign-in is gone. Google works with an API key now.
 
 ### Git and GitHub
 - Clone, pull, push, branches, staging and commits work from Source Control, with git's own message when something fails.

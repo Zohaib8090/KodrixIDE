@@ -7,18 +7,34 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-enum class ToolKind { READ, EDIT, COMMAND, INTERNAL }
+/** APP is something the IDE itself does; GRANT gives the session more reach, so it asks in every mode. */
+enum class ToolKind { READ, EDIT, COMMAND, INTERNAL, APP, GRANT }
 
-/** What a tool can reach while it runs. */
+/** What a tool can reach while it runs: the projects the user opened for this session, and the IDE. */
 class ToolContext(
-    val files: ProjectFiles,
-    val commands: CommandRunner,
+    private val home: AgentProject?,
     val ask: suspend (question: String, options: List<String>) -> String,
     val setPlan: (List<PlanStep>) -> Unit,
-    /** Errors the editor's language server reports for a file, or null when it has none running for it. */
-    val editorProblems: suspend (path: String) -> String? = { null },
+    /** Projects that were added to the session later. */
+    private val others: () -> List<AgentProject> = { emptyList() },
+    val app: KodrixApp? = null,
+    /** Adds a project to the session; the user has said yes by then. */
+    val openProject: (suspend (name: String, create: Boolean) -> AgentProject)? = null,
     val onOutput: (String) -> Unit = {},
-)
+) {
+    val projects: List<AgentProject> get() = listOfNotNull(home) + others()
+
+    /** The project a call is about: the one it names, or the session's own. */
+    fun at(args: JsonObject): AgentProject = at(args.optionalString("project"))
+
+    fun at(name: String): AgentProject {
+        val open = projects
+        if (name.isEmpty()) return open.firstOrNull() ?: throw ToolError("No project is open in this session. Use open_project first.")
+        return open.firstOrNull { it.name == name } ?: throw ToolError("The project $name isn't open in this session. Open: ${open.joinToString { it.name }.ifEmpty { "none" }}. Use open_project to ask for it.")
+    }
+
+    fun withOutput(sink: (String) -> Unit) = ToolContext(home, ask, setPlan, others, app, openProject, sink)
+}
 
 data class PlanStep(val text: String, val state: State) {
     enum class State { TODO, DOING, DONE }
@@ -31,6 +47,8 @@ interface Tool {
     val kind: ToolKind
     /** One short line for the step list, such as the file or the command. */
     fun summary(args: JsonObject): String
+    /** For APP and GRANT: why this call needs the user, or null when it only looks. */
+    fun reason(args: JsonObject): String? = null
     /** Returns text for the model. Throw [ToolError] for a failure that it can act on. */
     suspend fun execute(args: JsonObject, context: ToolContext): String
 

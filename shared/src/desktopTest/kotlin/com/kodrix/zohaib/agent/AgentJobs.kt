@@ -124,8 +124,9 @@ class JobResult(val passed: Boolean, val steps: Int, val seconds: Long, val why:
 
 suspend fun runJob(job: AgentJob, client: ModelClient, provider: String, model: String, limitMs: Long = 600_000): JobResult {
     val p = TestProject()
-    p.mode = AgentMode.AUTO
-    p.approve = { false } // what Auto wouldn't run without asking isn't needed for any job
+    p.mode = AgentMode.EDIT
+    // Ordinary project commands get a yes, as a user would give; nothing risky is needed for any job.
+    p.approve = { it.name == "run_command" && AgentPolicy.risk((agentJson.parseToJsonElement(it.arguments) as kotlinx.serialization.json.JsonObject).optionalString("command")) == null }
     job.files.forEach { (path, text) -> p.put(path, text) }
     val start = System.nanoTime()
     var why = ""
@@ -144,11 +145,13 @@ suspend fun runJob(job: AgentJob, client: ModelClient, provider: String, model: 
     return result
 }
 
-/** `KODRIX_JOB_PROVIDER=deepseek KODRIX_JOB_MODEL=deepseek-chat`, with the agent server running and its key set. */
+/** `KODRIX_JOB_PROVIDER=openrouter KODRIX_JOB_KEY=... KODRIX_JOB_MODEL=...`; the provider is one of [KnownProviders]. */
 fun main() = runBlocking {
     val provider = System.getenv("KODRIX_JOB_PROVIDER") ?: error("Set KODRIX_JOB_PROVIDER and KODRIX_JOB_MODEL")
     val model = System.getenv("KODRIX_JOB_MODEL") ?: error("Set KODRIX_JOB_MODEL")
-    val client = AiHttpClient(System.getenv("KODRIX_AGENT_URL") ?: "http://127.0.0.1:3080")
+    val known = KnownProviders.all.firstOrNull { it.id == provider } ?: error("No provider named $provider")
+    val client = ProviderClient(object : ProviderVault { override fun read() = null; override fun write(text: String) {} })
+    client.connect(ProviderSetup(known.id, known.label, known.format, known.baseUrl, System.getenv("KODRIX_JOB_KEY") ?: error("Set KODRIX_JOB_KEY")))
     var passed = 0
     for (job in agentJobs) {
         val r = runJob(job, client, provider, model)

@@ -70,7 +70,6 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private var completionAnswer: CompletionAnswer? = null
     private var completionJob: Job? = null
 
-    private val aiManager = com.kodrix.zohaib.ai.AIBackendManager(application)
     val binaryManager = com.kodrix.zohaib.bridge.BinaryManager(application)
     // Declared early: the init blocks below start the terminal, which takes this lock
     // on a background thread while the rest of the constructor may still be running.
@@ -96,42 +95,78 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private val agentServerLauncher: com.kodrix.zohaib.agent.AgentServerLauncher by lazy {
-        com.kodrix.zohaib.agent.AgentServerLauncher(application)
+    // ── AI ───────────────────────────────────────────────────────────────────────
+    private val agentScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    /** The AI services the user added with a key. */
+    val aiServices by lazy { com.kodrix.zohaib.agent.ProviderClient(com.kodrix.zohaib.agent.EncryptedVault(application)) }
+
+    val claudeCode by lazy { com.kodrix.zohaib.agent.AndroidClaudeCode(application, binaryManager, agentScope) }
+
+    /** Off until the user turns it on: running other companies' coding programs is an experiment. */
+    private val _aiProgramsEnabled = MutableStateFlow(prefs.getBoolean("ai_programs", false))
+    val aiProgramsEnabled = _aiProgramsEnabled.asStateFlow()
+
+    fun setAiPrograms(enabled: Boolean) {
+        _aiProgramsEnabled.value = enabled
+        prefs.edit().putBoolean("ai_programs", enabled).apply()
+        if (enabled) claudeCode.wake()
+        refreshAiModels()
     }
 
-    private val _isAgentMode = MutableStateFlow(false)
-    val isAgentMode = _isAgentMode.asStateFlow()
+    /** The AI screen over the whole editor, for work without typing code by hand. */
+    private val _aiFullScreen = MutableStateFlow(false)
+    val aiFullScreen = _aiFullScreen.asStateFlow()
+    fun setAiFullScreen(full: Boolean) { _aiFullScreen.value = full }
 
-    /** Agent mode starts the local agent server, which passes the agent's requests on to the AI provider. */
-    fun toggleAgentMode(enabled: Boolean) {
-        _isAgentMode.value = enabled
-        viewModelScope.launch(Dispatchers.IO) {
-            if (enabled) agentServerLauncher.start() else {
-                autoAgent.stop()
-                agentServerLauncher.stop()
-            }
+    val autoAgent: com.kodrix.zohaib.agent.AutoAgent by lazy {
+        val store = com.kodrix.zohaib.agent.SessionStore(java.io.File(application.filesDir, "agent/sessions"))
+        com.kodrix.zohaib.agent.importOldChats(application.filesDir, store)
+        com.kodrix.zohaib.agent.AutoAgent(
+            client = aiServices,
+            listProviders = {
+                val programs = if (_aiProgramsEnabled.value && claudeCode.state.value.version != null) {
+                    listOf(com.kodrix.zohaib.agent.ProviderInfo("claude-code", "Claude Code, your plan", "cli", listOf("default", "opus", "sonnet", "haiku"), true, true))
+                } else emptyList()
+                programs + aiServices.infos()
+            },
+            store = store,
+            host = com.kodrix.zohaib.agent.AndroidAgentHost(
+                context = application,
+                scope = agentScope,
+                projectsRoot = projectsRoot,
+                binaries = binaryManager,
+                claudeCode = claudeCode,
+                editorProblems = ::editorProblems,
+                terminalText = { _instances.value.getOrNull(activeInstanceIndex.value)?.getAllOutput() },
+                showPage = ::openInBrowser,
+                onChanged = ::reloadAfterAgent,
+            ),
+        ).also { agent ->
+            if (_aiProgramsEnabled.value) claudeCode.wake()
+            agentScope.launch { aiServices.setups.collect { agent.refreshProviders() } }
+            agentScope.launch { claudeCode.state.collect { agent.refreshProviders() } }
         }
     }
 
-    val autoAgent: com.kodrix.zohaib.agent.AutoAgent by lazy {
-        val http = com.kodrix.zohaib.agent.AiHttpClient(restartServer = {
-            withContext(Dispatchers.IO) { agentServerLauncher.start() }
-        })
-        com.kodrix.zohaib.agent.AutoAgent(
-            client = http,
-            listProviders = http::listProviders,
-            scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
-            onProjectChanged = ::reloadAfterAgent,
-        )
+    /** What is typed but not sent, for each chat; it survives closing the panel. */
+    private val _aiDrafts = MutableStateFlow<Map<String, String>>(emptyMap())
+    val aiDrafts = _aiDrafts.asStateFlow()
+    fun setAiDraft(session: String, text: String) { _aiDrafts.value = if (text.isEmpty()) _aiDrafts.value - session else _aiDrafts.value + (session to text) }
+
+    /** The file in the editor, as a path inside the open project. */
+    fun activeFilePath(): String? {
+        val file = _openTabs.value.getOrNull(activeTabIndices.value[0] ?: -1)?.file ?: return null
+        val root = java.io.File(projectsRoot, _activeProject.value ?: return null)
+        return file.relativeToOrNull(root)?.path?.takeUnless { it.startsWith("..") }
     }
 
-    /** Points the agent at the open project. */
-    fun openProjectInAgent(name: String?) {
-        autoAgent.setProject(name?.let {
-            com.kodrix.zohaib.agent.androidAgentProject(getApplication(), java.io.File(projectsRoot, it), ::editorProblems)
-        })
-    }
+    fun refreshAiModels() { agentScope.launch { autoAgent.refreshProviders() } }
+
+    /** Points the agent at the open project; an empty name is a chat without one. */
+    fun openProjectInAgent(name: String?) { agentScope.launch { autoAgent.setProject(name.orEmpty()) } }
+
+    fun openAgentFile(project: String, path: String) = openFile(java.io.File(projectsRoot, "$project/$path"))
 
     /** Saves open edits first: the agent works with the files on disk. */
     fun sendToAgent(text: String) {
@@ -143,7 +178,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             _openTabs.value = _openTabs.value.map { tab ->
                 if (unsaved.any { it.file == tab.file && it.text.text == tab.text.text }) tab.copy(isModified = false) else tab
             }
-            autoAgent.send(text)
+            autoAgent.current.value.send(text)
         }
     }
 
@@ -174,247 +209,20 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             ?.joinToString("\n") { "line ${it.range.start.line + 1}: ${it.message}" }
     }
 
-    /** Whether the local agent server is healthy. Polled by the IDEView. */
-    val agentServerHealthy: MutableStateFlow<Boolean> = MutableStateFlow(false)
-
-    private val _aiChatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
-    val aiChatMessages = _aiChatMessages.asStateFlow()
-    private val _isAiThinking = MutableStateFlow(false)
-    val isAiThinking = _isAiThinking.asStateFlow()
-
-    data class ChatMessage(val role: String, val content: String, val timestamp: Long = System.currentTimeMillis())
-
-    data class ChatSession(
-        val id: String = java.util.UUID.randomUUID().toString(),
-        var title: String = "New Chat",
-        val timestamp: Long = System.currentTimeMillis(),
-        var messages: List<ChatMessage> = emptyList()
-    )
-
-    private val _chatSessions = MutableStateFlow<List<ChatSession>>(emptyList())
-    val chatSessions = _chatSessions.asStateFlow()
-
-    private val _activeSessionId = MutableStateFlow<String?>(null)
-    val activeSessionId = _activeSessionId.asStateFlow()
-
     private val _showThirdPartyDialog = MutableStateFlow(false)
     val showThirdPartyDialog = _showThirdPartyDialog.asStateFlow()
 
-    private fun saveAiHistory() {
-        try {
-            val file = java.io.File(getApplication<Application>().filesDir, "ai_history_v2.json")
-            val array = org.json.JSONArray()
-            _chatSessions.value.forEach { session ->
-                val sessionObj = org.json.JSONObject()
-                sessionObj.put("id", session.id)
-                sessionObj.put("title", session.title)
-                sessionObj.put("timestamp", session.timestamp)
-                val msgArray = org.json.JSONArray()
-                session.messages.forEach { msg ->
-                    val msgObj = org.json.JSONObject()
-                    msgObj.put("role", msg.role)
-                    msgObj.put("content", msg.content)
-                    msgObj.put("timestamp", msg.timestamp)
-                    msgArray.put(msgObj)
-                }
-                sessionObj.put("messages", msgArray)
-                array.put(sessionObj)
-            }
-            file.writeText(array.toString())
-        } catch (e: Exception) {
-            android.util.Log.e("TerminalViewModel", "Failed to save AI history", e)
-        }
-    }
-
-    private fun loadAiHistory() {
-        try {
-            val fileV2 = java.io.File(getApplication<Application>().filesDir, "ai_history_v2.json")
-            if (fileV2.exists()) {
-                val array = org.json.JSONArray(fileV2.readText())
-                val list = mutableListOf<ChatSession>()
-                for (i in 0 until array.length()) {
-                    val obj = array.getJSONObject(i)
-                    val msgArray = obj.getJSONArray("messages")
-                    val msgs = mutableListOf<ChatMessage>()
-                    for (j in 0 until msgArray.length()) {
-                        val msgObj = msgArray.getJSONObject(j)
-                        msgs.add(ChatMessage(
-                            role = msgObj.getString("role"),
-                            content = msgObj.getString("content"),
-                            timestamp = msgObj.optLong("timestamp", System.currentTimeMillis())
-                        ))
-                    }
-                    list.add(ChatSession(
-                        id = obj.getString("id"),
-                        title = obj.getString("title"),
-                        timestamp = obj.getLong("timestamp"),
-                        messages = msgs
-                    ))
-                }
-                _chatSessions.value = list
-                
-                if (list.isNotEmpty()) {
-                    val latest = list.maxByOrNull { it.timestamp }
-                    if (latest != null) {
-                        _activeSessionId.value = latest.id
-                        _aiChatMessages.value = latest.messages
-                    }
-                } else {
-                    createNewSession()
-                }
-            } else {
-                // Try migrating old ai_history.json
-                val fileV1 = java.io.File(getApplication<Application>().filesDir, "ai_history.json")
-                if (fileV1.exists()) {
-                    val array = org.json.JSONArray(fileV1.readText())
-                    val msgs = mutableListOf<ChatMessage>()
-                    for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        msgs.add(ChatMessage(
-                            role = obj.getString("role"),
-                            content = obj.getString("content"),
-                            timestamp = obj.optLong("timestamp", System.currentTimeMillis())
-                        ))
-                    }
-                    if (msgs.isNotEmpty()) {
-                        val session = ChatSession(
-                            title = msgs.firstOrNull { it.role == "user" }?.content?.take(30)?.replace("\n", " ") ?: "Migrated Chat",
-                            messages = msgs
-                        )
-                        _chatSessions.value = listOf(session)
-                        _activeSessionId.value = session.id
-                        _aiChatMessages.value = msgs
-                        saveAiHistory()
-                    } else {
-                        createNewSession()
-                    }
-                    fileV1.delete()
-                } else {
-                    createNewSession()
-                }
-            }
-        } catch (e: Exception) {
-            android.util.Log.e("TerminalViewModel", "Failed to load AI history", e)
-            createNewSession()
-        }
-    }
-
-    fun createNewSession() {
-        val newSession = ChatSession()
-        _chatSessions.value = _chatSessions.value + newSession
-        _activeSessionId.value = newSession.id
-        _aiChatMessages.value = emptyList()
-        saveAiHistory()
-        aiManager.resetChat()
-    }
-
-    fun switchSession(sessionId: String) {
-        val session = _chatSessions.value.find { it.id == sessionId }
-        if (session != null) {
-            _activeSessionId.value = sessionId
-            _aiChatMessages.value = session.messages
-            aiManager.resetChat()
-        }
-    }
-
-    fun clearAiChat() {
-        createNewSession()
-    }
-
-    fun deleteChatSession(sessionId: String) {
-        val updatedSessions = _chatSessions.value.filter { it.id != sessionId }
-        _chatSessions.value = updatedSessions
-        
-        // If we deleted the active session, switch to the most recent one or create a new one
-        if (_activeSessionId.value == sessionId) {
-            if (updatedSessions.isNotEmpty()) {
-                val latest = updatedSessions.maxByOrNull { it.timestamp }
-                latest?.let { switchSession(it.id) }
-            } else {
-                createNewSession()
-            }
-        }
-        saveAiHistory()
-    }
-    
-    private fun updateActiveSession(messages: List<ChatMessage>) {
-        val currentId = _activeSessionId.value ?: return
-        val updatedSessions = _chatSessions.value.map {
-            if (it.id == currentId) {
-                var newTitle = it.title
-                if (it.title == "New Chat" && messages.isNotEmpty()) {
-                    val firstUser = messages.firstOrNull { m -> m.role == "user" }
-                    if (firstUser != null) {
-                        newTitle = firstUser.content.take(30).replace("\n", " ") + "..."
-                    }
-                }
-                it.copy(messages = messages, title = newTitle)
-            } else it
-        }
-        _chatSessions.value = updatedSessions
-        saveAiHistory()
-    }
-
     init {
-        loadAiHistory()
-        
-        
         // Show third-party dialog on first run
         if (!prefs.getBoolean("third_party_accepted", false)) {
             _showThirdPartyDialog.value = true
         }
         
-        // AI Status Notifications (Custom User Messages)
-        viewModelScope.launch {
-            aiManager.status.collect { status ->
-                val message = when {
-                    status.contains("Native Launch") -> "Starting AI system..."
-                    status.contains("Ready") -> "AI system started"
-                    status.contains("Error") -> "Failed to start"
-                    else -> null
-                }
-                if (message != null) {
-                    android.widget.Toast.makeText(application, message, android.widget.Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
     }
 
     fun acceptThirdPartyServices() {
         prefs.edit().putBoolean("third_party_accepted", true).apply()
         _showThirdPartyDialog.value = false
-    }
-
-    fun sendAiMessage(prompt: String, attachedFileName: String? = null, attachedFileContent: String? = null, attachedFileUri: android.net.Uri? = null) {
-        val fullPrompt = if (attachedFileName != null && attachedFileContent != null) {
-            "Context from $attachedFileName:\n```\n$attachedFileContent\n```\n\n$prompt"
-        } else if (attachedFileName != null && attachedFileUri != null) {
-            "Attached image: $attachedFileName\n\n$prompt"
-        } else prompt
-
-        val userMsg = ChatMessage("user", prompt)
-        _aiChatMessages.value = _aiChatMessages.value + userMsg
-        updateActiveSession(_aiChatMessages.value)
-        _isAiThinking.value = true
-
-        viewModelScope.launch {
-            val response = aiManager.ask(fullPrompt, attachedFileUri)
-            _isAiThinking.value = false
-            if (response == "NEEDS_LOGIN") {
-                _aiChatMessages.value = _aiChatMessages.value + ChatMessage("assistant", "⚠️ Please log in to Gemini. I've opened the login window for you.")
-                updateActiveSession(_aiChatMessages.value)
-                val intent = android.content.Intent(getApplication(), com.kodrix.zohaib.ai.GeminiLoginActivity::class.java).apply {
-                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                getApplication<Application>().startActivity(intent)
-            } else if (response != null) {
-                _aiChatMessages.value = _aiChatMessages.value + ChatMessage("assistant", response)
-                updateActiveSession(_aiChatMessages.value)
-            } else {
-                _aiChatMessages.value = _aiChatMessages.value + ChatMessage("assistant", "❌ Error: Could not reach the AI engine.")
-                updateActiveSession(_aiChatMessages.value)
-            }
-        }
     }
 
     private val _showLineNumbers = MutableStateFlow(prefs.getBoolean("show_line_numbers", true))
@@ -865,7 +673,6 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         if (mode == SidebarMode.RUN) refreshRunTargets()
         if (mode == SidebarMode.EXPLORER) _activeProject.value?.let { refreshFileTree(java.io.File(projectsRoot, it)) }
         if (mode == SidebarMode.GIT) refreshGitStatus()
-        if (mode == SidebarMode.AI) aiManager.startEngine()
     }
 
     private val _gitBranch = MutableStateFlow("main")
@@ -2106,10 +1913,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         super.onCleared()
-        aiManager.stopEngine()
         languageServers.stopAll()
-        autoAgent.clear()
-        agentServerLauncher.stop()
+        autoAgent.stopAll()
+        agentScope.cancel()
         // Stop foreground service
         KodrixService.stop(getApplication())
 

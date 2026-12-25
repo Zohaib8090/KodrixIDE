@@ -41,7 +41,6 @@ the app, pick a language, code. When you choose what to work on, keep in mind:
 | `shared/` | Most of the app (Kotlin Multiplatform + Compose). Android code is in `src/androidMain`. |
 | `androidApp/` | The Android entry point, native code (`src/main/cpp`) and bundled binaries (`src/main/jniLibs`) |
 | `desktopApp/` | The Linux desktop app |
-| `agentServer/` | The TypeScript server that connects the AI agent to model providers |
 | `documents/` | Design docs. Start with `HANDOFF.md` and `LANGUAGE_PACKS.md`. |
 
 ## Building

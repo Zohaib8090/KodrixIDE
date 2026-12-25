@@ -1,8 +1,6 @@
 package com.kodrix.zohaib.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -14,13 +12,8 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -28,16 +21,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,12 +53,15 @@ private fun Workspace(viewModel: TerminalViewModel) {
     val previewFile by viewModel.previewFile.collectAsState()
     val focus = LocalFocusManager.current
     // While a field in the side panel has focus the keyboard just covers the screen: making room
-    // for it would push the terminal up. Typing in the terminal or editor still lifts them.
+    // for it would push the terminal up. Typing in the terminal or editor still lifts them, and so
+    // does the AI panel, which has its field at the bottom.
+    val aiFullScreen by viewModel.aiFullScreen.collectAsState()
+    val mode by viewModel.sidebarMode.collectAsState()
     var sidebarFocused by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Palette.Panel).statusBarsPadding().navigationBarsPadding()
-            .then(if (sidebarFocused) Modifier.consumeWindowInsets(WindowInsets.ime) else Modifier.imePadding())
+            .then(if (sidebarFocused && !aiFullScreen && mode != SidebarMode.AI) Modifier.consumeWindowInsets(WindowInsets.ime) else Modifier.imePadding())
     ) {
         // A tablet has room for the panel beside the editor. On a phone it slides over it.
         val docked = maxWidth >= 840.dp
@@ -108,6 +98,10 @@ private fun Workspace(viewModel: TerminalViewModel) {
                 }
             }
         }
+        if (aiFullScreen) Box(
+            Modifier.fillMaxSize().background(Palette.Background)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+        ) { AiScreen(viewModel, full = true) }
         previewFile?.let { FilePreview(it) { viewModel.closePreview() } }
     }
 }
@@ -198,317 +192,11 @@ private fun SidePanel(viewModel: TerminalViewModel) {
             SidebarMode.RUN -> RunPanel(viewModel)
             SidebarMode.MARKETPLACE -> MarketplaceView(viewModel)
             SidebarMode.SETTINGS -> SettingsContent(viewModel)
-            SidebarMode.AI -> AIChatContent(viewModel)
+            SidebarMode.AI -> AiScreen(viewModel, full = false)
         }
     }
 }
 
-@Composable
-fun AIChatContent(viewModel: TerminalViewModel) {
-    val uiScale by viewModel.uiScale.collectAsState()
-    val messages by viewModel.aiChatMessages.collectAsState()
-    val isThinking by viewModel.isAiThinking.collectAsState()
-    var text by remember { mutableStateOf("") }
-    val listState = rememberLazyListState()
-
-    val openTabs by viewModel.openTabs.collectAsState()
-    val activeIndices by viewModel.activeTabIndices.collectAsState()
-    var showAttachmentMenu by remember { mutableStateOf(false) }
-    var attachedFileName by remember { mutableStateOf<String?>(null) }
-    var attachedFileContent by remember { mutableStateOf<String?>(null) }
-    
-    val chatSessions by viewModel.chatSessions.collectAsState()
-    var showHistoryMenu by remember { mutableStateOf(false) }
-    
-    var attachedFileUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    
-    val isAgentMode by viewModel.isAgentMode.collectAsState()
-    
-    val context = LocalContext.current
-    val filePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            try {
-                var name = "unknown_file"
-                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                        if (nameIndex != -1) name = cursor.getString(nameIndex)
-                    }
-                }
-                attachedFileName = name
-                val mimeType = context.contentResolver.getType(uri)
-                if (mimeType?.startsWith("image/") == true) {
-                    attachedFileUri = uri
-                    attachedFileContent = null
-                } else {
-                    attachedFileContent = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    attachedFileUri = null
-                }
-            } catch (e: Exception) {
-                android.widget.Toast.makeText(context, "Failed to read file", android.widget.Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    LaunchedEffect(messages.size, isThinking) {
-        if (messages.isNotEmpty() || isThinking) {
-            kotlinx.coroutines.delay(100)
-            val displayCount = messages.takeLast(10).size
-            val targetIndex = if (isThinking) displayCount else displayCount - 1
-            if (targetIndex >= 0) {
-                listState.animateScrollToItem(targetIndex)
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117)),
-        verticalArrangement = Arrangement.Top
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(if (isAgentMode) "AGENT WORKSPACE" else "AI ASSISTANT", color = Color.White.copy(alpha = 0.7f), fontSize = (12 * uiScale).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-            Spacer(Modifier.width(8.dp))
-            androidx.compose.material3.Switch(
-                checked = isAgentMode,
-                onCheckedChange = { viewModel.toggleAgentMode(it) },
-                modifier = Modifier.scale(0.7f * uiScale),
-                colors = androidx.compose.material3.SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF238636),
-                    uncheckedThumbColor = Color.Gray,
-                    uncheckedTrackColor = Color(0xFF30363D)
-                )
-            )
-            Spacer(Modifier.weight(1f))
-            Box {
-                IconButton(onClick = { showHistoryMenu = true }, modifier = Modifier.size((24 * uiScale).dp)) {
-                    Icon(Icons.Default.History, "History", tint = Color.Gray, modifier = Modifier.size((16 * uiScale).dp))
-                }
-                DropdownMenu(
-                    expanded = showHistoryMenu,
-                    onDismissRequest = { showHistoryMenu = false },
-                    modifier = Modifier.background(Color(0xFF161B22)).widthIn(max = 250.dp)
-                ) {
-                    if (chatSessions.isEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("No history", color = Color.Gray) },
-                            onClick = { showHistoryMenu = false }
-                        )
-                    } else {
-                        chatSessions.sortedByDescending { it.timestamp }.forEach { session ->
-                            DropdownMenuItem(
-                                text = { 
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(session.title, color = Color.White, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = (12 * uiScale).sp)
-                                            Text(java.text.SimpleDateFormat("MMM dd, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(session.timestamp)), color = Color.Gray, fontSize = (9 * uiScale).sp)
-                                        }
-                                        IconButton(
-                                            onClick = { viewModel.deleteChatSession(session.id) },
-                                            modifier = Modifier.size((24 * uiScale).dp)
-                                        ) {
-                                            Icon(Icons.Default.Delete, "Delete", tint = Color(0xFFF85149).copy(alpha = 0.7f), modifier = Modifier.size((14 * uiScale).dp))
-                                        }
-                                    }
-                                },
-                                onClick = {
-                                    viewModel.switchSession(session.id)
-                                    showHistoryMenu = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            IconButton(onClick = { if (isAgentMode) viewModel.autoAgent.clear() else viewModel.clearAiChat() }, modifier = Modifier.size((28 * uiScale).dp)) {
-                Icon(if (isAgentMode) Icons.Default.AddCircleOutline else Icons.Default.Refresh, "New", tint = Color.Gray, modifier = Modifier.size((18 * uiScale).dp))
-            }
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.Default.AutoAwesome, null, tint = Color(0xFF58A6FF), modifier = Modifier.size((18 * uiScale).dp))
-        }
-        
-        HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.5f))
-        Spacer(Modifier.height(8.dp))
-
-        if (isAgentMode) {
-            val currentProject by viewModel.activeProject.collectAsState()
-            LaunchedEffect(currentProject) { viewModel.openProjectInAgent(currentProject) }
-            LaunchedEffect(Unit) {
-                while (true) {
-                    // refreshProviders asks the server, so it also tells whether the server is up.
-                    viewModel.agentServerHealthy.value = viewModel.autoAgent.refreshProviders()
-                    kotlinx.coroutines.delay(if (viewModel.agentServerHealthy.value) 10_000 else 1_000)
-                }
-            }
-            val serverHealthy by viewModel.agentServerHealthy.collectAsState()
-            AgentPanel(
-                agent = viewModel.autoAgent,
-                serverHealthy = serverHealthy,
-                uiScale = uiScale,
-                onSend = viewModel::sendToAgent,
-                onOpenFile = { path -> currentProject?.let { viewModel.openFile(java.io.File(viewModel.projectsRoot, "$it/$path")) } },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
-        } else {
-            LazyColumn(
-                state = listState,
-            modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            val displayMessages = messages.takeLast(10)
-            items(displayMessages) { msg ->
-                val isUser = msg.role == "user"
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .background(
-                                color = if (isUser) Color(0xFF238636).copy(alpha = 0.2f) else Color.Transparent,
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
-                            )
-                            .padding(if (isUser) 12.dp else 0.dp)
-                    ) {
-                        Column {
-                            SelectionContainer {
-                                if (isUser) {
-                                    Text(
-                                        text = msg.content,
-                                        color = Color(0xFF3FB950),
-                                        fontSize = (13 * uiScale).sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                } else {
-                                    MarkdownText(
-                                        text = msg.content,
-                                        color = Color(0xFFCDD9E5),
-                                        fontSize = (13 * uiScale).sp
-                                    )
-                                }
-                            }
-                            
-                            val clipboardManager = LocalClipboardManager.current
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
-                            ) {
-                                IconButton(
-                                    onClick = { clipboardManager.setText(AnnotatedString(msg.content)) },
-                                    modifier = Modifier.size((24 * uiScale).dp).padding(top = 4.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Default.ContentCopy,
-                                        contentDescription = "Copy",
-                                        tint = Color.Gray.copy(alpha = 0.5f),
-                                        modifier = Modifier.size((14 * uiScale).dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (isThinking) {
-                item {
-                    Text("AI is thinking...", color = Color.Gray, fontSize = (11 * uiScale).sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
-                }
-            }
-        }
-
-        Box(modifier = Modifier.padding(16.dp)) {
-            Column {
-                if (attachedFileName != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .padding(bottom = 8.dp)
-                            .background(Color(0xFF161B22), androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Default.AttachFile, null, tint = Color.Gray, modifier = Modifier.size((14 * uiScale).dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(attachedFileName!!, color = Color.LightGray, fontSize = (11 * uiScale).sp)
-                        Spacer(Modifier.width(8.dp))
-                        Icon(
-                            Icons.Default.Close, 
-                            null, 
-                            tint = Color.Gray, 
-                            modifier = Modifier.size((14 * uiScale).dp).clickable { 
-                                attachedFileName = null
-                                attachedFileContent = null
-                                attachedFileUri = null
-                            }
-                        )
-                    }
-                }
-                
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Ask AI something...", color = Color.Gray, fontSize = (13 * uiScale).sp) },
-                    textStyle = TextStyle(color = Color.White, fontSize = (14 * uiScale).sp),
-                    maxLines = 4,
-                    leadingIcon = {
-                        Box {
-                            IconButton(onClick = { showAttachmentMenu = true }) {
-                                Icon(Icons.Default.AttachFile, null, tint = Color.Gray)
-                            }
-                            DropdownMenu(
-                                expanded = showAttachmentMenu,
-                                onDismissRequest = { showAttachmentMenu = false },
-                                modifier = Modifier.background(Color(0xFF161B22))
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("Attach Active File", color = Color.White) },
-                                    onClick = {
-                                        val activeTab = openTabs.getOrNull(activeIndices[0] ?: -1)
-                                        if (activeTab != null) {
-                                            attachedFileName = activeTab.file.name
-                                            attachedFileContent = try { activeTab.file.readText() } catch (e: Exception) { null }
-                                            attachedFileUri = null
-                                        }
-                                        showAttachmentMenu = false
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Browse Files...", color = Color.White) },
-                                    onClick = {
-                                        filePickerLauncher.launch("*/*")
-                                        showAttachmentMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = {
-                            if (text.isNotBlank()) {
-                                viewModel.sendAiMessage(text, attachedFileName, attachedFileContent, attachedFileUri)
-                                text = ""
-                                attachedFileName = null
-                                attachedFileContent = null
-                                attachedFileUri = null
-                            }
-                        }) {
-                            Icon(Icons.Default.Send, null, tint = Color(0xFF58A6FF))
-                        }
-                    },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Color(0xFF58A6FF),
-                        unfocusedBorderColor = Color(0xFF30363D)
-                    )
-                )
-            }
-        }
-        }
-    }
-}
 
 @Composable
 fun SplashScreen(viewModel: TerminalViewModel) {

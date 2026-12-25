@@ -80,7 +80,7 @@ class AgentLoopTest {
 
     @Test
     fun remindsOnceToCheckChangedCode() = runBlocking {
-        val p = TestProject()
+        val p = TestProject().apply { approve = { true } }
         p.put("main.py", "print(1)\n")
         val model = ScriptedModel(
             { calls(call("read_file", "path" to "main.py")) },

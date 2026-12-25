@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -72,7 +72,7 @@ fun BrowserView(viewModel: TerminalViewModel) {
     /** The first page to load; there is no web view before that. */
     var page by remember { mutableStateOf(wanted) }
     var menu by remember { mutableStateOf(false) }
-    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
 
     var pickFiles by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
@@ -104,7 +104,8 @@ fun BrowserView(viewModel: TerminalViewModel) {
                 cursorBrush = SolidColor(Palette.Accent),
                 keyboardOptions = KeyboardOptions(autoCorrect = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
-                    focus.clearFocus()
+                    // Dropping the focus here would hand a real keyboard's Enter to the first button of the app.
+                    keyboard?.hide()
                     val url = addressToLoad(address)
                     if (webView == null) page = url else webView?.loadUrl(url)
                 }),

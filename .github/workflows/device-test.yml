@@ -50,7 +50,7 @@ jobs:
           yes | "$SDKMANAGER_PATH" --licenses > /dev/null || true
           "$SDKMANAGER_PATH" --install "ndk;30.0.14904198" "cmake;3.22.1" > /dev/null
           chmod +x gradlew
-          ./gradlew :androidApp:assembleDebug -Pandroid.injected.build.abi=x86_64 --no-daemon --stacktrace
+          tools/ci/gradle.sh :androidApp:assembleDebug -Pandroid.injected.build.abi=x86_64 --stacktrace
 
       - name: Install the app
         run: |
@@ -59,6 +59,11 @@ jobs:
             sleep 3
           done
           cat emulator-start.log
+          if ! grep -q READY emulator-start.log; then
+            log=$( { tail -n 15 emulator-start.log; tail -n 40 emulator.log; adb devices; } 2>&1 | tail -c 3500)
+            echo "::error title=The emulator did not start::${log//$'\n'/'%0A'}"
+            exit 1
+          fi
           adb install -g "$(find androidApp/build -name '*x86_64*.apk' | head -n1)"
 
       - name: Open every screen
@@ -66,7 +71,7 @@ jobs:
 
       - name: App log
         if: always()
-        run: adb logcat -d '*:W' | grep -iE 'kodrix|AndroidRuntime' | tail -n 150 || true
+        run: timeout 30 adb logcat -d '*:W' | grep -iE 'kodrix|AndroidRuntime' | tail -n 150 || true
 
       - name: Save the screenshots
         if: always()

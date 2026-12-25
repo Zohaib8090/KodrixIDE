@@ -1,0 +1,55 @@
+name: Build a test app that installs beside Kodrix
+
+# Needs no signing secrets. The key is a throwaway one that stays in this branch's cache, so a newer
+# test app can update an older one.
+on:
+  push:
+    branches: [agent-loop]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: beside-key-1
+      - name: Make the throwaway key once
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore -storetype PKCS12 \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Kodrix Test"
+      - name: Build
+        run: |
+          SDKMANAGER_PATH=$(find "$ANDROID_HOME" -type f -name sdkmanager | sort -V | tail -n1)
+          yes | "$SDKMANAGER_PATH" --licenses > /dev/null || true
+          "$SDKMANAGER_PATH" --install "ndk;30.0.14904198" "cmake;3.22.1" > /dev/null
+          sed -i 's/"package_name": "com.kodrix.zohaib"/"package_name": "com.kodrix.zohaib.test"/' androidApp/google-services.json
+          chmod +x gradlew
+          tools/ci/gradle.sh :androidApp:assembleDebug -PkodrixBeside --stacktrace
+          mkdir out
+          for abi in arm64-v8a x86_64; do cp androidApp/build/outputs/apk/debug/*-"$abi"-debug.apk "out/kodrix-test-$abi.apk"; done
+          "$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n1)" verify --print-certs out/kodrix-test-arm64-v8a.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kodrix-test-phone
+          path: out/kodrix-test-arm64-v8a.apk
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kodrix-test-emulator
+          path: out/kodrix-test-x86_64.apk
+          retention-days: 3

@@ -15,6 +15,10 @@ fun signingValue(name: String): String? =
 val releaseKeystore = signingValue("KODRIX_KEYSTORE")
 val releaseStorePassword = signingValue("KODRIX_KEYSTORE_PASSWORD")
 
+// -PkodrixBeside builds a debug app with its own id, which installs next to the real Kodrix and
+// shares nothing with it. Its Firebase config has to name that id: see .github/workflows/phone-test.yml.
+val beside = providers.gradleProperty("kodrixBeside").isPresent
+
 android {
     namespace = "com.kodrix.zohaib.app"
     compileSdk = 34
@@ -30,6 +34,7 @@ android {
         versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["appLabel"] = if (beside) "Kodrix Test" else "Kodrix"
     }
 
     signingConfigs {
@@ -48,6 +53,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (beside) applicationIdSuffix = ".test"
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false

@@ -1,5 +1,5 @@
 name: Start Claude Code on Android
-on: { push: { branches: [test-claude-code-android] } }
+on: { push: { branches: [test-claude-code-android], paths: [run.sh, on-device.sh, "app/**"] } }
 permissions: { contents: read }
 concurrency: { group: cc-android, cancel-in-progress: true }
 jobs:

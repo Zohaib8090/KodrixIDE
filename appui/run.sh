@@ -34,15 +34,15 @@ P
 type_(){ adb shell input text "'$(echo "$1" | sed 's/ /%s/g')'"; sleep 2; adb shell input keyevent 111; sleep 1; }
 waitfor(){ for _ in $(seq "$2"); do dump; grep -q "$1" ui.xml && return 0; sleep 2; done; echo "!! '$1' didn't come: $(texts)"; return 1; }
 adb shell am start -W -n $P/com.kodrix.zohaib.MainActivity | sed 's/TotalTime/TotalTime/' | grep -i total; waitfor 'Accept\|Start coding' 60; shot start
-tap 'Start coding'; tap 'I Understand'; sleep 1; adb shell run-as $P mkdir -p files/projects/demo; sleep 2; shot editor
-tap 'Projects'; tap 'Refresh List'; tap '📁 demo' -1; sleep 2; tap 'AI Assistant'; sleep 2; shot ai-empty
+tap 'Start coding'; tap 'Got it'; sleep 1; adb shell run-as $P mkdir -p files/projects/demo; sleep 2; shot editor
+tap 'Projects'; tap 'demo'; sleep 2; tap 'AI Assistant'; sleep 2; shot ai-empty
 if [ "$PART" = chat ]; then
 tap 'Connect one'; shot setup; tap 'Another service'; sleep 1
 tap 'https://example.com'; type_ 'http://localhost:9911/v1'; tap 'API key, if'; type_ 'test-key-1234'; adb shell input swipe 500 1500 500 500 300; sleep 1; shot own-service
 tap 'Connect' -1; sleep 4; shot connected
 tap 'Back to the chat'; tap 'Ask, or say'; type_ 'what is a closure'; shot typing; tap 'Send'; sleep 4; shot question
 tap 'Ask, or say'; type_ 'build a small script'; tap 'Send'; sleep 4; shot asks-to-write
-tap 'Allow'; sleep 3; shot asks-to-run; tap 'Run' -1; sleep 6; shot asks-to-edit; tap 'Allow'; sleep 3; tap 'Run' -1; sleep 6; shot done
+tap 'Allow'; sleep 3; shot asks-to-run; tap 'Run' 1; sleep 6; shot asks-to-edit; tap 'Allow'; sleep 3; tap 'Run' 1; sleep 6; shot done
 tap 'Full screen'; sleep 1; shot full; tap 'Ask every time'; shot modes; tap 'Bypass permissions'; shot bypass-warning; tap 'Bypass' -1; sleep 1; shot bypass-on
 tap 'New chat'; sleep 1; shot new-chat; tap 'New chat'; sleep 1; shot chats; adb shell input keyevent 4
 echo "------ the file on the device"; adb shell run-as $P cat files/projects/demo/app.js

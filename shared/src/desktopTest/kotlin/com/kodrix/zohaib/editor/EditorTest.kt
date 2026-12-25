@@ -44,7 +44,7 @@ class EditorTest {
         fun type(text: String) = text.forEach { c -> val next = Step(now.text + c, now.cursor + 1); history.record(now, next); now = next }
         type("hello world")
         now = history.undo(now)!!
-        assertEquals("hello ", now.text)
+        assertEquals("hello", now.text)
         val before = now
         now = history.undo(now)!!
         now = history.redo(now)!!

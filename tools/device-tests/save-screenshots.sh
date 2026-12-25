@@ -23,4 +23,9 @@ PY
 cd "$work"
 git add -A
 git -c user.name="Zohaib Baig" -c user.email="zohaibbaig144@gmail.com" commit -qm "Screenshots of ${GITHUB_SHA:0:7}"
-git push -q origin test-screenshots
+# Another run may have added its pictures in the meantime.
+for _ in 1 2 3; do
+  git push -q origin test-screenshots && exit 0
+  git pull -q --rebase origin test-screenshots
+done
+exit 1

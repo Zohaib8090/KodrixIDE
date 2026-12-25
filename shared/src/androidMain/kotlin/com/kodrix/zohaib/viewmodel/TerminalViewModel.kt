@@ -149,10 +149,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** What is typed but not sent, for each chat; it survives closing the panel. */
-    private val _aiDrafts = MutableStateFlow<Map<String, String>>(emptyMap())
-    val aiDrafts = _aiDrafts.asStateFlow()
-    fun setAiDraft(session: String, text: String) { _aiDrafts.value = if (text.isEmpty()) _aiDrafts.value - session else _aiDrafts.value + (session to text) }
+    /** What is typed but not sent, for each chat; it survives closing the panel. Compose state, because a flow would answer a fast typist too late and mix up letters. */
+    private val aiDrafts = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    fun aiDraft(session: String): String = aiDrafts[session].orEmpty()
+    fun setAiDraft(session: String, text: String) { if (text.isEmpty()) aiDrafts.remove(session) else aiDrafts[session] = text }
 
     /** The file in the editor, as a path inside the open project. */
     fun activeFilePath(): String? {

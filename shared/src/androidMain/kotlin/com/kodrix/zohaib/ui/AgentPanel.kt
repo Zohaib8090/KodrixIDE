@@ -344,9 +344,8 @@ private fun InputSection(
                     )
                 }
             }
-            Spacer(Modifier.weight(1f))
-            if (ready) Row(
-                Modifier.weight(2f, fill = false).clickable(enabled = !running, onClick = onPickModel).padding(horizontal = 6.dp, vertical = 8.dp),
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { if (ready) Row(
+                Modifier.clickable(enabled = !running, onClick = onPickModel).padding(horizontal = 6.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -354,7 +353,7 @@ private fun InputSection(
                     color = Quiet, fontSize = (12 * uiScale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 Icon(Icons.Default.ArrowDropDown, null, tint = Quiet, modifier = Modifier.size((16 * uiScale).dp))
-            }
+            } }
         }
         Field(input, onInput, "Ask, or say what to change", uiScale, Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {

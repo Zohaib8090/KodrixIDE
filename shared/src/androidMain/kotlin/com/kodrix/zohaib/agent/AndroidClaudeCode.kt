@@ -35,6 +35,8 @@ class AndroidClaudeCode(context: Context, private val binaries: BinaryManager, p
         val progress: Float = 0f,
         val signedIn: Boolean = false,
         val signingIn: Boolean = false,
+        /** Its page is open in the browser and waits for the user. */
+        val pageOpen: Boolean = false,
         val error: String? = null,
         val update: String? = null,
     )
@@ -164,15 +166,15 @@ class AndroidClaudeCode(context: Context, private val binaries: BinaryManager, p
     fun signIn() {
         if (_state.value.signingIn || _state.value.version == null) return
         signIn = scope.launch(Dispatchers.IO) {
-            _state.update { it.copy(signingIn = true, error = null) }
+            _state.update { it.copy(signingIn = true, pageOpen = false, error = null) }
             val page = File(dir, "page").apply { delete() }
             var process: Process? = null
             try {
                 process = agent.start(listOf("auth", "login", "--claudeai"), files)
-                val out = OutputBuffer()
                 val p = process
-                kotlin.concurrent.thread(isDaemon = true) { try { p.inputStream.bufferedReader().forEachLine { out.append(it + "\n") } } catch (_: IOException) { } }
+                kotlin.concurrent.thread(isDaemon = true) { try { p.inputStream.bufferedReader().forEachLine { } } catch (_: IOException) { } }
                 var opened = false
+                val started = System.currentTimeMillis()
                 val until = System.currentTimeMillis() + 10 * 60_000
                 while (ProcessTree.isAlive(process) && System.currentTimeMillis() < until) {
                     if (!opened && page.isFile) {
@@ -182,11 +184,13 @@ class AndroidClaudeCode(context: Context, private val binaries: BinaryManager, p
                         app.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         opened = true
                         page.delete()
+                        _state.update { it.copy(pageOpen = true) }
                     }
+                    if (!opened && System.currentTimeMillis() - started > 30_000) break
                     delay(200)
                 }
                 checkSignIn()
-                if (!_state.value.signedIn) _state.update { it.copy(error = if (opened) "The sign-in wasn't finished." else "The sign-in page didn't open: ${out.text().trim().takeLast(300)}") }
+                if (!_state.value.signedIn) _state.update { it.copy(error = if (opened) "The sign-in wasn't finished." else "The sign-in page didn't open. You can also sign in from the terminal: type claude auth login") }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -194,7 +198,7 @@ class AndroidClaudeCode(context: Context, private val binaries: BinaryManager, p
             } finally {
                 process?.let { if (ProcessTree.isAlive(it)) it.destroy() }
                 page.delete()
-                _state.update { it.copy(signingIn = false) }
+                _state.update { it.copy(signingIn = false, pageOpen = false) }
             }
         }
     }

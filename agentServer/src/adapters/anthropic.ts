@@ -11,17 +11,20 @@
  */
 import type {
   AdapterResult,
-  CanonicalChatMessage,
   CanonicalChatRequest,
-  CanonicalToolDefinition,
   ProviderAdapter,
   ProviderConfig,
 } from "../types.js";
+import { ProviderError } from "../core/errors.js";
+import { sseData, streamSse } from "../core/sse.js";
+
+/** Room for a whole file in one tool call; at 4096 longer files were cut in the middle. */
+const DEFAULT_MAX_TOKENS = 16_000;
 
 interface AnthropicRequest {
   model: string;
   max_tokens: number;
-  system?: string;
+  system?: Array<{ type: "text"; text: string; cache_control?: { type: "ephemeral" } }>;
   messages: Array<{
     role: "user" | "assistant";
     content: AnthropicContentBlock[];
@@ -38,10 +41,11 @@ interface AnthropicRequest {
   stream?: boolean;
 }
 
-type AnthropicContentBlock =
+type AnthropicContentBlock = { cache_control?: { type: "ephemeral" } } & (
   | { type: "text"; text: string }
   | { type: "tool_use"; id: string; name: string; input: unknown }
-  | { type: "tool_result"; tool_use_id: string; content: string | AnthropicContentBlock[]; is_error?: boolean };
+  | { type: "tool_result"; tool_use_id: string; content: string | AnthropicContentBlock[]; is_error?: boolean }
+);
 
 export class AnthropicAdapter implements ProviderAdapter {
   readonly protocol = "anthropic" as const;
@@ -68,7 +72,7 @@ export class AnthropicAdapter implements ProviderAdapter {
 
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Anthropic provider ${provider.id} returned ${res.status}: ${text}`);
+      throw new ProviderError(provider.label, res.status, text);
     }
 
     if (request.stream) {
@@ -83,10 +87,10 @@ export class AnthropicAdapter implements ProviderAdapter {
 
 // ---------- Request translation: canonical -> Anthropic ----------
 
-function translateRequest(req: CanonicalChatRequest): AnthropicRequest {
+export function translateRequest(req: CanonicalChatRequest): AnthropicRequest {
   const out: AnthropicRequest = {
     model: req.model,
-    max_tokens: req.max_tokens ?? 4096,
+    max_tokens: req.max_tokens ?? DEFAULT_MAX_TOKENS,
     messages: [],
   };
 
@@ -97,44 +101,37 @@ function translateRequest(req: CanonicalChatRequest): AnthropicRequest {
       if (typeof m.content === "string") systemParts.push(m.content);
     }
   }
-  if (systemParts.length > 0) out.system = systemParts.join("\n\n");
+  if (systemParts.length > 0) out.system = [{ type: "text", text: systemParts.join("\n\n"), cache_control: { type: "ephemeral" } }];
 
+  // Neighbouring messages of one role are joined: the results of parallel calls have to be in the
+  // one user message that follows them. Empty text blocks are refused, so they are left out.
+  const add = (role: "user" | "assistant", blocks: AnthropicContentBlock[]) => {
+    if (blocks.length === 0) return;
+    const last = out.messages[out.messages.length - 1];
+    if (last?.role === role) last.content.push(...blocks);
+    else out.messages.push({ role, content: blocks });
+  };
   for (const m of req.messages) {
-    if (m.role === "system") continue;
-    if (m.role === "user") {
-      out.messages.push({ role: "user", content: [textOrToolResult(m)] });
-      continue;
-    }
-    if (m.role === "assistant") {
-      const blocks: AnthropicContentBlock[] = [];
-      if (m.content) blocks.push({ type: "text", text: m.content });
-      if (m.tool_calls) {
-        for (const tc of m.tool_calls) {
-          let input: unknown = {};
-          try {
-            input = JSON.parse(tc.function.arguments);
-          } catch {
-            input = {};
-          }
-          blocks.push({ type: "tool_use", id: tc.id, name: tc.function.name, input });
+    const text: AnthropicContentBlock[] = m.content?.trim() ? [{ type: "text", text: m.content }] : [];
+    if (m.role === "user") add("user", text);
+    else if (m.role === "tool") {
+      add("user", [{ type: "tool_result", tool_use_id: m.tool_call_id ?? "", content: m.content || "(no output)" }]);
+    } else if (m.role === "assistant") {
+      const calls = (m.tool_calls ?? []).map((tc): AnthropicContentBlock => {
+        let input: unknown = {};
+        try {
+          input = JSON.parse(tc.function.arguments);
+        } catch {
+          // cut-off arguments: the tool result already says so
         }
-      }
-      out.messages.push({ role: "assistant", content: blocks });
-      continue;
-    }
-    if (m.role === "tool") {
-      out.messages.push({
-        role: "user",
-        content: [
-          {
-            type: "tool_result",
-            tool_use_id: m.tool_call_id ?? "",
-            content: m.content ?? "",
-          },
-        ],
+        return { type: "tool_use", id: tc.id, name: tc.function.name, input };
       });
+      add("assistant", [...text, ...calls]);
     }
   }
+  // Marks the conversation so far as reusable: the next step of the agent then pays a fraction for it.
+  const lastBlock = out.messages[out.messages.length - 1]?.content.at(-1);
+  if (lastBlock) lastBlock.cache_control = { type: "ephemeral" };
 
   if (req.tools?.length) {
     out.tools = req.tools.map((t) => ({
@@ -163,10 +160,6 @@ function translateRequest(req: CanonicalChatRequest): AnthropicRequest {
   out.stream = !!req.stream;
 
   return out;
-}
-
-function textOrToolResult(m: CanonicalChatMessage): AnthropicContentBlock {
-  return { type: "text", text: typeof m.content === "string" ? m.content : "" };
 }
 
 // ---------- Response translation: Anthropic -> canonical ----------
@@ -235,109 +228,72 @@ function mapStopReason(
 // ---------- Streaming chunk translation: Anthropic SSE -> canonical ----------
 
 /**
- * Anthropic SSE events of interest:
- *   message_start, content_block_start, content_block_delta,
- *   content_block_stop, message_delta, message_stop, ping, error
- *
- * We translate content_block_delta (text_delta, input_json_delta) into
- * OpenAI-format streaming chunks so the client gets a single uniform stream.
+ * Makes a translator for one answer. It keeps state, because a tool call's id and name come in
+ * content_block_start and its arguments in later input_json_delta events, tied by the block index.
  */
-export function translateAnthropicStreamChunk(raw: string): unknown[] {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("data:")) return [];
-  const payload = trimmed.slice(5).trim();
-  if (!payload) return [];
-
-  let event: { type: string; [k: string]: unknown };
-  try {
-    event = JSON.parse(payload);
-  } catch {
-    return [];
-  }
-
-  const out: unknown[] = [];
-  const baseId = (event["message"] as { id?: string } | undefined)?.id ?? "anthropic-" + Date.now();
-  const baseModel = (event["message"] as { model?: string } | undefined)?.model ?? "unknown";
+export function anthropicStreamTranslator(): (raw: string) => unknown[] {
+  let id = "anthropic-" + Date.now();
+  let model = "unknown";
+  let calls = 0;
+  const callOfBlock = new Map<number, number>();
   const created = Math.floor(Date.now() / 1000);
+  const chunk = (delta: unknown, finish_reason: string | null = null) => ({
+    id,
+    object: "chat.completion.chunk",
+    created,
+    model,
+    choices: [{ index: 0, delta, finish_reason }],
+  });
 
-  switch (event.type) {
-    case "message_start":
-      out.push({
-        id: baseId,
-        object: "chat.completion.chunk",
-        created,
-        model: baseModel,
-        choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }],
-      });
-      break;
-    case "content_block_delta": {
-      const delta = event["delta"] as { type: string; text?: string; partial_json?: string } | undefined;
-      if (delta?.type === "text_delta" && delta.text) {
-        out.push({
-          id: baseId,
-          object: "chat.completion.chunk",
-          created,
-          model: baseModel,
-          choices: [{ index: 0, delta: { content: delta.text }, finish_reason: null }],
-        });
-      } else if (delta?.type === "input_json_delta" && delta.partial_json) {
-        // Tool-call input deltas: surface as plain text content. Clients
-        // that need full streaming tool calls can request a more detailed
-        // format in a later version.
-        out.push({
-          id: baseId,
-          object: "chat.completion.chunk",
-          created,
-          model: baseModel,
-          choices: [{ index: 0, delta: { content: delta.partial_json }, finish_reason: null }],
-        });
+  return (raw) => {
+    const payload = sseData(raw);
+    if (!payload) return [];
+    let event: {
+      type: string;
+      index?: number;
+      message?: { id?: string; model?: string };
+      content_block?: { type: string; id?: string; name?: string; text?: string };
+      delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string };
+      error?: { type?: string; message?: string };
+    };
+    try {
+      event = JSON.parse(payload);
+    } catch {
+      return [];
+    }
+    switch (event.type) {
+      case "message_start":
+        id = event.message?.id ?? id;
+        model = event.message?.model ?? model;
+        return [chunk({ role: "assistant", content: "" })];
+      case "content_block_start": {
+        const b = event.content_block;
+        if (b?.type !== "tool_use") return b?.text ? [chunk({ content: b.text })] : [];
+        const index = calls++;
+        callOfBlock.set(event.index ?? 0, index);
+        return [chunk({ tool_calls: [{ index, id: b.id, type: "function", function: { name: b.name, arguments: "" } }] })];
       }
-      break;
+      case "content_block_delta": {
+        const d = event.delta;
+        if (d?.type === "text_delta" && d.text) return [chunk({ content: d.text })];
+        const index = callOfBlock.get(event.index ?? 0);
+        if (d?.type === "input_json_delta" && d.partial_json && index !== undefined) {
+          return [chunk({ tool_calls: [{ index, function: { arguments: d.partial_json } }] })];
+        }
+        return [];
+      }
+      case "message_delta":
+        return [chunk({}, mapStopReason(event.delta?.stop_reason ?? null))];
+      case "error":
+        throw new ProviderError("Anthropic", event.error?.type === "overloaded_error" ? 529 : 500, payload);
+      default:
+        return [];
     }
-    case "message_delta": {
-      const stop = (event["delta"] as { stop_reason?: string } | undefined)?.stop_reason;
-      out.push({
-        id: baseId,
-        object: "chat.completion.chunk",
-        created,
-        model: baseModel,
-        choices: [{ index: 0, delta: {}, finish_reason: mapStopReason(stop ?? null) }],
-      });
-      break;
-    }
-    case "message_stop":
-      out.push("data: [DONE]\n\n");
-      break;
-    default:
-      break;
-  }
-  return out;
+  };
 }
 
 // ---------- helpers ----------
 
 function stripTrailingSlash(s: string): string {
   return s.endsWith("/") ? s.slice(0, -1) : s;
-}
-
-async function* streamSse(body: ReadableStream<Uint8Array>): AsyncGenerator<string, void, undefined> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let idx: number;
-      while ((idx = buffer.indexOf("\n\n")) !== -1) {
-        const message = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 2);
-        if (message.trim()) yield message;
-      }
-    }
-    if (buffer.trim()) yield buffer;
-  } finally {
-    reader.releaseLock();
-  }
 }

@@ -93,6 +93,9 @@ export async function buildServer(args: CliArgs): Promise<{ app: FastifyInstance
     },
   });
   await idle.start();
+  app.addHook("onRequest", async () => {
+    idle.bump();
+  });
   app.addHook("onResponse", async () => {
     idle.bump();
   });

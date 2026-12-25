@@ -456,7 +456,7 @@ fun AIChatContent(viewModel: TerminalViewModel) {
                 }
             }
             Spacer(Modifier.width(8.dp))
-            IconButton(onClick = { if (isAgentMode) viewModel.autoAgent.stop() else viewModel.clearAiChat() }, modifier = Modifier.size((28 * uiScale).dp)) {
+            IconButton(onClick = { if (isAgentMode) viewModel.autoAgent.clear() else viewModel.clearAiChat() }, modifier = Modifier.size((28 * uiScale).dp)) {
                 Icon(if (isAgentMode) Icons.Default.AddCircleOutline else Icons.Default.Refresh, "New", tint = Color.Gray, modifier = Modifier.size((18 * uiScale).dp))
             }
             Spacer(Modifier.width(4.dp))
@@ -467,46 +467,22 @@ fun AIChatContent(viewModel: TerminalViewModel) {
         Spacer(Modifier.height(8.dp))
 
         if (isAgentMode) {
-            // Poll the agent server's health + wire the tool context for the
-            // current project. The tool context is what the agent uses when
-            // it calls read_file / write_file / run_shell etc.
-            val context = LocalContext.current
-            val viewModelRef = viewModel
-            val currentProject: String? = viewModelRef.activeProject.value
-            androidx.compose.runtime.LaunchedEffect(Unit) {
+            val currentProject by viewModel.activeProject.collectAsState()
+            LaunchedEffect(currentProject) { viewModel.openProjectInAgent(currentProject) }
+            LaunchedEffect(Unit) {
                 while (true) {
-                    // LaunchedEffect runs on the main thread, where network calls
-                    // throw NetworkOnMainThreadException (and were reported as
-                    // "server not healthy"), so do the request on IO.
-                    viewModelRef.agentServerHealthy.value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        try {
-                            val conn = java.net.URL("http://127.0.0.1:3080/healthz").openConnection() as java.net.HttpURLConnection
-                            conn.connectTimeout = 1_000
-                            conn.readTimeout = 1_000
-                            val ok = conn.responseCode == 200
-                            conn.disconnect()
-                            ok
-                        } catch (_: Throwable) { false }
-                    }
-                    kotlinx.coroutines.delay(2_000)
+                    // refreshProviders asks the server, so it also tells whether the server is up.
+                    viewModel.agentServerHealthy.value = viewModel.autoAgent.refreshProviders()
+                    kotlinx.coroutines.delay(if (viewModel.agentServerHealthy.value) 10_000 else 1_000)
                 }
             }
-            androidx.compose.runtime.LaunchedEffect(currentProject) {
-                val proj: String? = currentProject
-                val ctx = if (proj != null) {
-                    com.kodrix.zohaib.agent.AndroidToolContext(
-                        appContext = context,
-                        projectRootPath = java.io.File(viewModelRef.projectsRoot, proj).absolutePath,
-                    )
-                } else null
-                if (ctx != null) viewModelRef.autoAgent.setToolContext(ctx)
-            }
-
-            // The Hermes-style agent panel: chat + auto-run + tool approval + status.
-            val serverHealthy by viewModelRef.agentServerHealthy.collectAsState()
-            com.kodrix.zohaib.ui.AgentPanel(
+            val serverHealthy by viewModel.agentServerHealthy.collectAsState()
+            AgentPanel(
                 agent = viewModel.autoAgent,
                 serverHealthy = serverHealthy,
+                uiScale = uiScale,
+                onSend = viewModel::sendToAgent,
+                onOpenFile = { path -> currentProject?.let { viewModel.openFile(java.io.File(viewModel.projectsRoot, "$it/$path")) } },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
         } else {

@@ -1,497 +1,367 @@
 package com.kodrix.zohaib.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.AutoMode
-import androidx.compose.material.icons.filled.Cancel
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kodrix.zohaib.agent.ActiveProvider
-import com.kodrix.zohaib.agent.AutoAgent
-import com.kodrix.zohaib.agent.ChatMessage
-import com.kodrix.zohaib.agent.PendingApproval
-import com.kodrix.zohaib.agent.ProviderInfo
+import com.kodrix.zohaib.agent.*
+
+private val Ink = Color(0xFF0D1117)
+private val Raised = Color(0xFF161B22)
+private val Line = Color(0xFF30363D)
+private val Body = Color(0xFFCDD9E5)
+private val Quiet = Color(0xFF8B949E)
+private val Blue = Color(0xFF58A6FF)
+private val Green = Color(0xFF3FB950)
+private val Red = Color(0xFFF85149)
+private val Amber = Color(0xFFD29922)
 
 /**
- * AgentPanel — the Compose UI for the new Hermes-style agent runtime.
- *
- * Sections (top to bottom):
- *   1. Status bar: server health + active provider/model
- *   2. Provider picker dropdown
- *   3. Messages list (scrollable)
- *   4. Streaming cursor / pending tool approval card
- *   5. Input row: text field + Send / Auto Run / Stop buttons
+ * The coding agent's side panel. It reads like the rest of the IDE: a log of what was said and done,
+ * a CHANGES list as in Source Control, and whatever waits for the user docked above the input.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AgentPanel(
     agent: AutoAgent,
     serverHealthy: Boolean,
+    uiScale: Float,
+    onSend: (String) -> Unit,
+    onOpenFile: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val messages by agent.messages.collectAsState()
-    val streaming by agent.streamingContent.collectAsState()
-    val status by agent.status.collectAsState()
-    val providers by agent.availableProviders.collectAsState()
-    val activeProvider by agent.activeProvider.collectAsState()
-    val pendingApproval by agent.pendingApproval.collectAsState()
-    val activeSkill by agent.activeSkill.collectAsState()
-
+    val items by agent.items.collectAsState()
+    val streaming by agent.streaming.collectAsState()
+    val running by agent.running.collectAsState()
+    val approval by agent.approval.collectAsState()
+    val question by agent.question.collectAsState()
+    val plan by agent.plan.collectAsState()
+    val changes by agent.changes.collectAsState()
+    val list = rememberLazyListState()
     var input by remember { mutableStateOf("") }
-    var showProviderMenu by remember { mutableStateOf(false) }
-    var showAutoRunDialog by remember { mutableStateOf(false) }
-    var autoRunGoal by remember { mutableStateOf("") }
-    val listState = rememberLazyListState()
 
-    // Auto-scroll to bottom when messages change.
-    LaunchedEffect(messages.size, streaming) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    // Follow new entries, but not while the user has scrolled up to read.
+    val atEnd by remember { derivedStateOf { !list.canScrollForward } }
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(list.isScrollInProgress) { if (!list.isScrollInProgress) follow = atEnd }
+    LaunchedEffect(items, streaming) {
+        val count = list.layoutInfo.totalItemsCount
+        if (follow && count > 0) list.scrollToItem(count - 1, Int.MAX_VALUE / 2)
     }
 
-    LaunchedEffect(Unit) {
-        agent.refreshProviders()
-    }
-
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(0xFF0E0E10))
-            .padding(8.dp)
-    ) {
-        // ---- Status bar ----
-        StatusBar(serverHealthy = serverHealthy, status = status, activeProvider = activeProvider)
-
-        Spacer(Modifier.height(4.dp))
-
-        // ---- Provider picker ----
-        ProviderPicker(
-            providers = providers,
-            activeProvider = activeProvider,
-            expanded = showProviderMenu,
-            onToggle = { showProviderMenu = !showProviderMenu },
-            onSelect = { id, model ->
-                agent.setProvider(id, model)
-                showProviderMenu = false
-            },
-        )
-
-        Spacer(Modifier.height(4.dp))
-
-        // ---- Active skill badge (if any) ----
-        activeSkill?.let { skill ->
-            Surface(
-                color = Color(0xFF1F2A1F),
-                shape = RoundedCornerShape(6.dp),
-                modifier = Modifier.padding(vertical = 2.dp),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("🎯 ${skill.name}", color = Color(0xFF8BC34A), fontSize = 11.sp)
+    Column(modifier.fillMaxSize().background(Ink)) {
+        LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (items.isEmpty()) item { EmptyState(uiScale) }
+            items(items, key = { it.id }) { item ->
+                when (item) {
+                    is AgentItem.User -> UserRow(item.text, uiScale)
+                    is AgentItem.Answer -> AnswerRow(item.text, uiScale)
+                    is AgentItem.Step -> StepRow(item, uiScale)
+                    is AgentItem.Notice -> Text(
+                        item.text,
+                        color = if (item.isError) Red else Quiet,
+                        fontSize = (11 * uiScale).sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
                 }
+            }
+            if (streaming.isNotEmpty()) item(key = "streaming") { AnswerRow(streaming, uiScale) }
+            else if (running && approval == null && question == null) item(key = "working") {
+                Text("Working…", color = Quiet, fontSize = (11 * uiScale).sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             }
         }
 
-        // ---- Messages list ----
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(messages) { msg -> MessageBubble(msg) }
-            // Streaming in-progress cursor
-            if (streaming != null) {
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1D)),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = streaming ?: "",
-                            color = Color(0xFFE0E0E0),
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(10.dp),
+        if (plan.isNotEmpty() && running) PlanSection(plan, uiScale)
+        if (changes.isNotEmpty()) ChangesSection(changes, !running, uiScale, onOpenFile, agent::undoChanges, agent::keepChanges)
+        approval?.let { a -> ApprovalSection(a, uiScale) { agent.answer(a, it) } }
+        question?.let { q -> QuestionSection(q, uiScale) { agent.answer(q, it) } }
+        HorizontalDivider(color = Line)
+        InputSection(
+            agent, input, { input = it }, running, serverHealthy, uiScale,
+            onSend = { onSend(input); input = ""; follow = true },
+        )
+    }
+}
+
+@Composable
+private fun EmptyState(uiScale: Float) {
+    Text(
+        "Describe a change, a bug or something to build. The agent reads the project, edits files, runs commands and checks the result.",
+        color = Quiet, fontSize = (12 * uiScale).sp, lineHeight = (18 * uiScale).sp,
+        modifier = Modifier.padding(16.dp),
+    )
+}
+
+@Composable
+private fun UserRow(text: String, uiScale: Float) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp).background(Raised).height(IntrinsicSize.Min)) {
+        Box(Modifier.width(2.dp).fillMaxHeight().background(Blue))
+        SelectionContainer(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(text, color = Color.White, fontSize = (13 * uiScale).sp)
+        }
+    }
+}
+
+@Composable
+private fun AnswerRow(text: String, uiScale: Float) {
+    SelectionContainer(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        MarkdownText(text = text, color = Body, fontSize = (13 * uiScale).sp)
+    }
+}
+
+private val VERBS = mapOf(
+    "read_file" to "read", "list_files" to "list", "find_files" to "find", "search" to "search", "edit_file" to "edit", "write_file" to "write",
+    "delete_file" to "delete", "run_command" to "$", "background_process" to "process", "ask_user" to "asked",
+)
+
+@Composable
+private fun StepRow(step: AgentItem.Step, uiScale: Float) {
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 16.dp, vertical = 3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            when (step.state) {
+                AgentItem.Step.State.RUNNING -> CircularProgressIndicator(Modifier.size((10 * uiScale).dp), color = Amber, strokeWidth = 1.5.dp)
+                AgentItem.Step.State.OK -> Icon(Icons.Default.Check, "Done", tint = Green, modifier = Modifier.size((12 * uiScale).dp))
+                AgentItem.Step.State.FAILED -> Icon(Icons.Default.Close, "Failed", tint = Red, modifier = Modifier.size((12 * uiScale).dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(VERBS[step.tool] ?: step.tool, color = Quiet, fontSize = (11 * uiScale).sp, fontFamily = FontFamily.Monospace)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                step.summary.replace('\n', ' '), color = Body, fontSize = (11 * uiScale).sp, fontFamily = FontFamily.Monospace,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            )
+        }
+        val live = step.state == AgentItem.Step.State.RUNNING && step.output.isNotBlank()
+        if (open || live) {
+            val text = if (open) (if ('\n' in step.summary) step.summary + "\n\n" else "") + step.output.ifBlank { "No output yet" } else step.output.trimEnd().lines().takeLast(4).joinToString("\n")
+            Box(
+                Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp, start = 20.dp).background(Raised)
+                    .heightIn(max = 260.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(8.dp),
+            ) {
+                SelectionContainer { Text(text, color = Quiet, fontSize = (10 * uiScale).sp, fontFamily = FontFamily.Monospace, softWrap = false) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String, uiScale: Float, count: Int? = null, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, color = Quiet, fontSize = (11 * uiScale).sp, fontWeight = FontWeight.Bold)
+        if (count != null) Text("  $count", color = Quiet, fontSize = (11 * uiScale).sp)
+        Spacer(Modifier.weight(1f))
+        actions()
+    }
+}
+
+@Composable
+private fun TextAction(text: String, color: Color, uiScale: Float, enabled: Boolean = true, onClick: () -> Unit) {
+    Text(
+        text, color = if (enabled) color else Quiet.copy(alpha = 0.5f), fontSize = (12 * uiScale).sp,
+        modifier = Modifier.clickable(enabled = enabled, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun PlanSection(plan: List<PlanStep>, uiScale: Float) {
+    HorizontalDivider(color = Line)
+    Column(Modifier.fillMaxWidth().background(Raised).padding(vertical = 4.dp)) {
+        SectionTitle("PLAN", uiScale, plan.count { it.state == PlanStep.State.DONE }) {
+            Text("of ${plan.size} done", color = Quiet, fontSize = (11 * uiScale).sp)
+        }
+        Column(Modifier.heightIn(max = 130.dp).verticalScroll(rememberScrollState())) {
+            plan.forEach { s ->
+                Text(
+                    s.text, fontSize = (12 * uiScale).sp,
+                    color = when (s.state) { PlanStep.State.DONE -> Green; PlanStep.State.DOING -> Color.White; PlanStep.State.TODO -> Quiet },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChangesSection(
+    changes: List<ProjectFiles.Change>, canUndo: Boolean, uiScale: Float,
+    onOpen: (String) -> Unit, onUndo: () -> Unit, onKeep: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    HorizontalDivider(color = Line)
+    Column(Modifier.fillMaxWidth().background(Raised).clickable { open = !open }) {
+        SectionTitle("CHANGES", uiScale, changes.size) {
+            TextAction("Undo", Red, uiScale, canUndo, onUndo)
+            TextAction("Keep", Blue, uiScale, canUndo, onKeep)
+        }
+        if (open) Column(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
+            changes.forEach { c ->
+                val deleted = c.kind == ProjectFiles.Change.Kind.DELETED
+                Row(
+                    Modifier.fillMaxWidth().clickable(enabled = !deleted) { onOpen(c.path) }.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        c.path, color = if (deleted) Quiet else Body, fontSize = (12 * uiScale).sp, fontFamily = FontFamily.Monospace,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    if (c.added > 0) Text(" +${c.added}", color = Green, fontSize = (11 * uiScale).sp, fontFamily = FontFamily.Monospace)
+                    if (c.removed > 0) Text(" -${c.removed}", color = Red, fontSize = (11 * uiScale).sp, fontFamily = FontFamily.Monospace)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApprovalSection(a: PendingApproval, uiScale: Float, onAnswer: (PendingApproval.Answer) -> Unit) {
+    HorizontalDivider(color = Amber)
+    Column(Modifier.fillMaxWidth().background(Raised).padding(12.dp)) {
+        val title = when (a.tool) {
+            "run_command" -> "Run this command?"
+            "delete_file" -> "Delete ${a.summary}?"
+            "read_file" -> "Let the agent read ${a.summary}?"
+            else -> "Change ${a.summary}?"
+        }
+        Text(title, color = Color.White, fontSize = (13 * uiScale).sp, fontWeight = FontWeight.Bold)
+        Text("The agent asks because ${a.reason}.", color = Quiet, fontSize = (11 * uiScale).sp, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+        // The whole command or change, never shortened: the user is agreeing to all of it.
+        val lines = remember(a) {
+            when (a.tool) {
+                "run_command" -> a.summary.lines().map { it to Body }
+                "edit_file" -> a.args.optionalString("old_string").lines().map { "- $it" to Red } + a.args.optionalString("new_string").lines().map { "+ $it" to Green }
+                "write_file" -> a.args.optionalString("content").lines().map { "+ $it" to Green }
+                else -> emptyList()
+            }
+        }
+        if (lines.isNotEmpty()) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 200.dp).background(Ink).padding(8.dp)) {
+            items(lines) { (text, color) -> Text(text, color = color, fontSize = (11 * uiScale).sp, fontFamily = FontFamily.Monospace) }
+        }
+        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlatButton(if (a.isCommand) "Run" else if (a.tool == "delete_file") "Delete" else "Allow", Color(0xFF238636), uiScale) { onAnswer(PendingApproval.Answer.YES) }
+            if (a.isCommand) TextAction("Always in this chat", Blue, uiScale) { onAnswer(PendingApproval.Answer.ALWAYS) }
+            Spacer(Modifier.weight(1f))
+            TextAction("Don't allow", Red, uiScale) { onAnswer(PendingApproval.Answer.NO) }
+        }
+    }
+}
+
+@Composable
+private fun FlatButton(text: String, color: Color, uiScale: Float, enabled: Boolean = true, onClick: () -> Unit) {
+    Button(
+        onClick = onClick, enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = color, disabledContainerColor = Color(0xFF21262D)),
+        shape = MaterialTheme.shapes.extraSmall,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+    ) { Text(text, color = if (enabled) Color.White else Quiet, fontSize = (12 * uiScale).sp) }
+}
+
+@Composable
+private fun QuestionSection(q: PendingQuestion, uiScale: Float, onAnswer: (String) -> Unit) {
+    var own by remember(q) { mutableStateOf("") }
+    HorizontalDivider(color = Blue)
+    Column(Modifier.fillMaxWidth().background(Raised).padding(12.dp)) {
+        Text(q.question, color = Color.White, fontSize = (13 * uiScale).sp)
+        q.options.forEach { o ->
+            Text(o, color = Blue, fontSize = (13 * uiScale).sp, modifier = Modifier.fillMaxWidth().clickable { onAnswer(o) }.padding(vertical = 8.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Field(own, { own = it }, "Or type an answer", uiScale, Modifier.weight(1f))
+            TextAction("Answer", Blue, uiScale, own.isNotBlank()) { onAnswer(own.trim()) }
+        }
+    }
+}
+
+@Composable
+private fun Field(value: String, onChange: (String) -> Unit, hint: String, uiScale: Float, modifier: Modifier) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange, modifier = modifier, maxLines = 6,
+        placeholder = { Text(hint, color = Quiet, fontSize = (13 * uiScale).sp) },
+        textStyle = TextStyle(color = Color.White, fontSize = (13 * uiScale).sp),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Blue, unfocusedBorderColor = Line),
+    )
+}
+
+@Composable
+private fun InputSection(
+    agent: AutoAgent, input: String, onInput: (String) -> Unit, running: Boolean, serverHealthy: Boolean, uiScale: Float, onSend: () -> Unit,
+) {
+    val mode by agent.mode.collectAsState()
+    val providers by agent.providers.collectAsState()
+    val active by agent.active.collectAsState()
+    Column(Modifier.fillMaxWidth().background(Ink).padding(12.dp)) {
+        Field(input, onInput, "What should change?", uiScale, Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Picker(mode.label, if (mode == AgentMode.FULL) Amber else Quiet, uiScale) { close ->
+                AgentMode.values().forEach { m ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(m.label, color = if (m == mode) Blue else Color.White, fontSize = (13 * uiScale).sp)
+                                Text(m.explanation, color = Quiet, fontSize = (11 * uiScale).sp)
+                            }
+                        },
+                        onClick = { agent.setMode(m); close() },
+                    )
+                }
+            }
+            val label = when {
+                !serverHealthy -> "Starting…"
+                active == null -> "No AI provider"
+                else -> active!!.model
+            }
+            Picker(label, Quiet, uiScale, Modifier.weight(1f, fill = false)) { close ->
+                if (providers.isEmpty()) DropdownMenuItem(text = { Text("No AI provider is set up yet", color = Quiet, fontSize = (12 * uiScale).sp) }, onClick = close)
+                providers.forEach { p ->
+                    p.models.forEach { m ->
+                        val isActive = active?.id == p.id && active?.model == m
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(m, color = if (isActive) Blue else Color.White, fontSize = (13 * uiScale).sp)
+                                    Text(p.label, color = Quiet, fontSize = (11 * uiScale).sp)
+                                }
+                            },
+                            onClick = { agent.setProvider(p.id, m); close() },
                         )
                     }
                 }
             }
-            // Tool approval card
-            pendingApproval?.let { approval ->
-                item {
-                    ToolApprovalCard(
-                        approval = approval,
-                        onApprove = { agent.approveTool(approval) },
-                        onReject = { agent.rejectTool(approval) },
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        // ---- Input row ----
-        InputRow(
-            input = input,
-            onInputChange = { input = it },
-            isBusy = status != "idle" && status != "stopped" && status != "error",
-            onSend = {
-                if (input.isNotBlank()) {
-                    agent.send(input)
-                    input = ""
-                }
-            },
-            onAutoRun = { showAutoRunDialog = true },
-            onStop = { agent.stop() },
-            onClear = { agent.clear() },
-        )
-    }
-
-    // ---- Auto-run dialog ----
-    if (showAutoRunDialog) {
-        AutoRunDialog(
-            goal = autoRunGoal,
-            onGoalChange = { autoRunGoal = it },
-            onConfirm = {
-                if (autoRunGoal.isNotBlank()) {
-                    agent.autoRun(autoRunGoal)
-                    autoRunGoal = ""
-                    showAutoRunDialog = false
-                }
-            },
-            onDismiss = { showAutoRunDialog = false },
-        )
-    }
-}
-
-@Composable
-private fun StatusBar(serverHealthy: Boolean, status: String, activeProvider: ActiveProvider?) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(Color(0xFF1A1A1D), RoundedCornerShape(6.dp))
-            .padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = if (serverHealthy) Icons.Default.CheckCircle else Icons.Default.Cancel,
-            contentDescription = null,
-            tint = if (serverHealthy) Color(0xFF4CAF50) else Color(0xFFEF5350),
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = if (serverHealthy) "agent server ready" else "agent server: ${status.take(30)}",
-            color = Color(0xFFB0B0B0),
-            fontSize = 11.sp,
-        )
-        Spacer(Modifier.weight(1f))
-        if (activeProvider != null) {
-            Text(
-                text = "${activeProvider.id}/${activeProvider.model}",
-                color = Color(0xFF8AB4F8),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ProviderPicker(
-    providers: List<ProviderInfo>,
-    activeProvider: ActiveProvider?,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    onSelect: (id: String, model: String) -> Unit,
-) {
-    if (providers.isEmpty()) {
-        Text(
-            text = "No providers enabled. Enable one in providers.json.",
-            color = Color(0xFF666666),
-            fontSize = 11.sp,
-        )
-        return
-    }
-    Box {
-        AssistChip(
-            onClick = onToggle,
-            label = {
-                Text(
-                    text = activeProvider?.let { "${it.id} / ${it.model}" } ?: "Select provider",
-                    fontSize = 11.sp,
-                )
-            },
-            trailingIcon = { Icon(Icons.Default.ArrowDropDown, null, modifier = Modifier.size(16.dp)) },
-            colors = AssistChipDefaults.assistChipColors(
-                containerColor = Color(0xFF1F2A3F),
-                labelColor = Color(0xFFE0E0E0),
-            ),
-        )
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = onToggle,
-        ) {
-            for (p in providers) {
-                for (model in p.models) {
-                    DropdownMenuItem(
-                        text = { Text("${p.label} / $model", fontSize = 12.sp) },
-                        onClick = { onSelect(p.id, model) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MessageBubble(msg: ChatMessage) {
-    val (bg, fg, role) = when (msg.role) {
-        "user" -> Triple(Color(0xFF1F3F5F), Color(0xFFE0E0E0), "You")
-        "assistant" -> Triple(Color(0xFF1F1F22), Color(0xFFE0E0E0), "Agent")
-        "tool" -> Triple(Color(0xFF2A2A1A), Color(0xFFFFD180), "Tool")
-        "system" -> Triple(Color(0xFF222222), Color(0xFF888888), "System")
-        else -> Triple(Color(0xFF1A1A1A), Color(0xFFCCCCCC), msg.role)
-    }
-    Card(
-        colors = CardDefaults.cardColors(containerColor = bg),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(8.dp)) {
-            Text(
-                text = role,
-                color = fg.copy(alpha = 0.6f),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.height(2.dp))
-            // Truncate tool outputs at ~1.5KB in the bubble.
-            val display = (msg.content ?: "").let {
-                if (msg.role == "tool" && it.length > 1500) it.take(1500) + "\n…[truncated]" else it
-            }
-            Text(
-                text = display.ifEmpty { "(empty)" },
-                color = fg,
-                fontSize = 12.sp,
-                fontFamily = if (msg.role == "tool" || msg.role == "assistant") FontFamily.Monospace else FontFamily.Default,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ToolApprovalCard(
-    approval: PendingApproval,
-    onApprove: () -> Unit,
-    onReject: () -> Unit,
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF3F2A1A)),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.PlayArrow, null, tint = Color(0xFFFFB74D), modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Tool call: ${approval.tool.name}", color = Color(0xFFFFB74D), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = approval.args.toString().take(500),
-                color = Color(0xFFE0E0E0),
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(
-                    onClick = onApprove,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4CAF50)),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) { Text("Approve", fontSize = 11.sp) }
-                Button(
-                    onClick = onReject,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF5350)),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) { Text("Reject", fontSize = 11.sp) }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun InputRow(
-    input: String,
-    onInputChange: (String) -> Unit,
-    isBusy: Boolean,
-    onSend: () -> Unit,
-    onAutoRun: () -> Unit,
-    onStop: () -> Unit,
-    onClear: () -> Unit,
-) {
-    Column {
-        OutlinedTextField(
-            value = input,
-            onValueChange = onInputChange,
-            placeholder = { Text("Ask the agent, or describe a goal for Auto Run…", fontSize = 12.sp) },
-            modifier = Modifier.fillMaxWidth(),
-            maxLines = 3,
-            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, color = Color(0xFFE0E0E0)),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color(0xFF1A1A1D),
-                unfocusedContainerColor = Color(0xFF1A1A1D),
-                focusedTextColor = Color(0xFFE0E0E0),
-                unfocusedTextColor = Color(0xFFE0E0E0),
-            ),
-        )
-        Spacer(Modifier.height(6.dp))
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Button(
-                onClick = onSend,
-                enabled = !isBusy && input.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isBusy) Color(0xFF444444) else Color(0xFF1F3F5F),
-                ),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                Icon(Icons.Default.Send, null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Send", fontSize = 11.sp)
-            }
-            Button(
-                onClick = onAutoRun,
-                enabled = !isBusy,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A2A5F)),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                Icon(Icons.Default.AutoMode, null, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Auto Run", fontSize = 11.sp)
-            }
-            if (isBusy) {
-                Button(
-                    onClick = onStop,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF5350)),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Icon(Icons.Default.Stop, null, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Stop", fontSize = 11.sp)
-                }
-            } else {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = Color(0xFF888888),
-                )
-            }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onClear) {
-                Text("Clear", fontSize = 11.sp, color = Color(0xFF888888))
-            }
+            if (running) FlatButton("Stop", Color(0xFFDA3633), uiScale) { agent.stop() }
+            else FlatButton("Send", Color(0xFF238636), uiScale, enabled = input.isNotBlank() && serverHealthy, onClick = onSend)
         }
     }
 }
 
 @Composable
-private fun AutoRunDialog(
-    goal: String,
-    onGoalChange: (String) -> Unit,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Auto Run") },
-        text = {
-            Column {
-                Text(
-                    text = "Give the agent a goal. It will keep working — calling tools, " +
-                        "approving safe ones automatically, and looping — until it says the goal " +
-                        "is met, or the iteration cap (15) is reached.",
-                    fontSize = 12.sp,
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = goal,
-                    onValueChange = onGoalChange,
-                    placeholder = { Text("e.g. Add a logout button to the Settings screen", fontSize = 12.sp) },
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 4,
-                )
-            }
-        },
-        confirmButton = { Button(onClick = onConfirm) { Text("Start") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-// Convenience alias since Material3 doesn't have a simple TextButton in this scope
-@Composable
-private fun TextButton(onClick: () -> Unit, content: @Composable () -> Unit) {
-    androidx.compose.material3.TextButton(onClick = onClick) { content() }
+private fun Picker(label: String, color: Color, uiScale: Float, modifier: Modifier = Modifier, content: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Row(Modifier.clickable { open = true }.padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = color, fontSize = (12 * uiScale).sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Icon(Icons.Default.ArrowDropDown, null, tint = color, modifier = Modifier.size((16 * uiScale).dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.background(Raised).widthIn(max = 300.dp)) {
+            content { open = false }
+        }
+    }
 }

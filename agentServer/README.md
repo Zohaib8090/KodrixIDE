@@ -25,6 +25,8 @@ Then in another terminal:
 node scripts/smoke.mjs
 ```
 
+`npm test` checks the adapters against recorded provider answers. It needs no keys.
+
 ## Configuration
 
 Providers are stored in `data/providers.json` (created on first run with
@@ -103,19 +105,12 @@ Three provider adapters in `src/adapters/`:
 Each adapter translates requests/responses in isolation. A bug in the
 Gemini adapter cannot break OpenAI-format traffic.
 
-Two-tier memory in `src/core/memory.ts`:
-
-1. Rolling window: keep the last N turns verbatim.
-2. When history exceeds the threshold, summarize the older turns via
-   a configurable summarizer provider/model and prepend as a system note.
-
-This prevents the two failure modes of naive truncation: hard
-context-limit crashes and silent quality collapse from cutting off
-mid-instruction.
+The server doesn't shorten conversations. The app does that itself
+(`AgentContext.kt`), because only it knows which tool results are still needed.
 
 Idle timer in `src/core/idle-timer.ts`:
 
-- Bumped on every completed request.
+- Bumped when a request comes in and when it ends.
 - After 12 minutes of no activity (configurable), the server logs a
   shutdown reason and exits with code 0.
 - Persists a heartbeat file so a child that starts after its parent

@@ -6,18 +6,24 @@
  *   - body is `{ contents: [{ role, parts: [...] }], systemInstruction?, tools?, generationConfig }`
  *   - tool calls are { functionCall: { name, args } } inside parts
  *   - tool results are { functionResponse: { name, response } } inside a user turn
- *   - auth via `?key=APIKEY` query param (not Authorization header)
+ *   - auth via the x-goog-api-key header (a key in the address ends up in logs and error texts)
  */
 import type {
   AdapterResult,
-  CanonicalChatMessage,
   CanonicalChatRequest,
+  CanonicalToolCall,
   ProviderAdapter,
   ProviderConfig,
 } from "../types.js";
+import { ProviderError } from "../core/errors.js";
+import { sseData, streamSse } from "../core/sse.js";
 
 interface GeminiPart {
   text?: string;
+  /** Set on the model's private reasoning, which is not part of the answer. */
+  thought?: boolean;
+  /** Has to come back with the same function call, or newer models refuse the request. */
+  thoughtSignature?: string;
   functionCall?: { name: string; args: Record<string, unknown> };
   functionResponse?: { name: string; response: Record<string, unknown> };
 }
@@ -55,20 +61,21 @@ export class GeminiAdapter implements ProviderAdapter {
     options: { apiKey: string; signal: AbortSignal }
   ): Promise<AdapterResult> {
     const base = stripTrailingSlash(provider.baseUrl);
-    const action = request.stream ? "streamGenerateContent" : "generateContent";
-    const url = `${base}/v1beta/models/${encodeURIComponent(request.model)}:${action}?key=${encodeURIComponent(options.apiKey)}`;
+    // Without alt=sse the stream is one big JSON array, not events.
+    const action = request.stream ? "streamGenerateContent?alt=sse" : "generateContent";
+    const url = `${base}/v1beta/models/${encodeURIComponent(request.model)}:${action}`;
 
     const geminiReq = translateRequest(request);
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "x-goog-api-key": options.apiKey },
       body: JSON.stringify(geminiReq),
       signal: options.signal,
     });
 
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Gemini provider ${provider.id} returned ${res.status}: ${text}`);
+      throw new ProviderError(provider.label, res.status, text);
     }
 
     if (request.stream) {
@@ -86,50 +93,41 @@ export class GeminiAdapter implements ProviderAdapter {
 export function translateRequest(req: CanonicalChatRequest): GeminiRequest {
   const out: GeminiRequest = { contents: [] };
 
+  const nameOfCall = new Map<string, string>();
+  const system: string[] = [];
+  const add = (role: "user" | "model", parts: GeminiPart[]) => {
+    if (parts.length === 0) return;
+    const last = out.contents[out.contents.length - 1];
+    if (last?.role === role) last.parts.push(...parts);
+    else out.contents.push({ role, parts });
+  };
   for (const m of req.messages) {
+    const text: GeminiPart[] = m.content ? [{ text: m.content }] : [];
     if (m.role === "system") {
-      const text = typeof m.content === "string" ? m.content : "";
-      if (text) out.systemInstruction = { parts: [{ text }] };
-      continue;
-    }
-    if (m.role === "user") {
-      out.contents.push({
-        role: "user",
-        parts: [{ text: typeof m.content === "string" ? m.content : "" }],
-      });
-      continue;
-    }
-    if (m.role === "assistant") {
-      const parts: GeminiPart[] = [];
-      if (m.content) parts.push({ text: m.content });
-      if (m.tool_calls) {
-        for (const tc of m.tool_calls) {
-          let args: Record<string, unknown> = {};
-          try {
-            args = JSON.parse(tc.function.arguments);
-          } catch {
-            args = {};
-          }
-          parts.push({ functionCall: { name: tc.function.name, args } });
+      if (m.content) system.push(m.content);
+    } else if (m.role === "user") add("user", text);
+    else if (m.role === "assistant") {
+      const calls = (m.tool_calls ?? []).map((tc): GeminiPart => {
+        nameOfCall.set(tc.id, tc.function.name);
+        let args: Record<string, unknown> = {};
+        try {
+          args = JSON.parse(tc.function.arguments);
+        } catch {
+          // cut-off arguments: the tool result already says so
         }
-      }
-      if (parts.length > 0) out.contents.push({ role: "model", parts });
-      continue;
-    }
-    if (m.role === "tool") {
-      let response: Record<string, unknown> = {};
-      try {
-        response = JSON.parse(m.content ?? "{}");
-      } catch {
-        response = { result: m.content ?? "" };
-      }
-      const name = m.name ?? m.tool_call_id ?? "tool";
-      out.contents.push({
-        role: "user",
-        parts: [{ functionResponse: { name, response } }],
+        const google = tc.extra_content?.["google"] as { thought_signature?: string } | undefined;
+        return {
+          functionCall: { name: tc.function.name, args },
+          ...(google?.thought_signature ? { thoughtSignature: google.thought_signature } : {}),
+        };
       });
+      add("model", [...text, ...calls]);
+    } else if (m.role === "tool") {
+      const name = m.name ?? nameOfCall.get(m.tool_call_id ?? "") ?? "tool";
+      add("user", [{ functionResponse: { name, response: { result: m.content ?? "" } } }]);
     }
   }
+  if (system.length > 0) out.systemInstruction = { parts: [{ text: system.join("\n\n") }] };
 
   if (req.tools?.length) {
     out.tools = [
@@ -177,21 +175,11 @@ export function translateResponse(gemini: unknown): unknown {
 
   const cand = r.candidates?.[0];
   const textParts: string[] = [];
-  const toolCalls: Array<{
-    id: string;
-    type: "function";
-    function: { name: string; arguments: string };
-  }> = [];
+  const toolCalls: CanonicalToolCall[] = [];
   if (cand) {
     for (const p of cand.content?.parts ?? []) {
-      if (p.text) textParts.push(p.text);
-      if (p.functionCall) {
-        toolCalls.push({
-          id: "gemini-" + Math.random().toString(36).slice(2, 10),
-          type: "function",
-          function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args) },
-        });
-      }
+      if (p.text && !p.thought) textParts.push(p.text);
+      if (p.functionCall) toolCalls.push(toToolCall(p));
     }
   }
 
@@ -228,81 +216,63 @@ function mapFinishReason(r: string | undefined): "stop" | "tool_calls" | "length
   return null;
 }
 
+function toToolCall(p: GeminiPart): CanonicalToolCall {
+  return {
+    id: "gemini-" + Math.random().toString(36).slice(2, 12),
+    type: "function",
+    function: { name: p.functionCall!.name, arguments: JSON.stringify(p.functionCall!.args ?? {}) },
+    ...(p.thoughtSignature ? { extra_content: { google: { thought_signature: p.thoughtSignature } } } : {}),
+  };
+}
+
 // ---------- Streaming chunk translation ----------
 
-/**
- * Gemini stream chunks are JSON objects (one per SSE data line) shaped like:
- *   { candidates: [{ content: { parts: [...] }, finishReason }], modelVersion, ... }
- */
-export function translateGeminiStreamChunk(raw: string): unknown[] {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("data:")) return [];
-  const payload = trimmed.slice(5).trim();
-  if (!payload) return [];
-  let event: {
-    candidates?: Array<{ content: { parts: GeminiPart[] }; finishReason?: string }>;
-    modelVersion?: string;
-  };
-  try {
-    event = JSON.parse(payload);
-  } catch {
-    return [];
-  }
-  const cand = event.candidates?.[0];
-  if (!cand) return [];
-
-  const baseId = "gemini-" + Date.now();
-  const baseModel = event.modelVersion ?? "gemini";
+/** Makes a translator for one answer; it counts the tool calls, which Gemini doesn't number. */
+export function geminiStreamTranslator(): (raw: string) => unknown[] {
+  let calls = 0;
+  const id = "gemini-" + Date.now();
   const created = Math.floor(Date.now() / 1000);
-
-  const out: unknown[] = [];
-  for (const p of cand.content?.parts ?? []) {
-    if (p.text) {
-      out.push({
-        id: baseId,
-        object: "chat.completion.chunk",
-        created,
-        model: baseModel,
-        choices: [{ index: 0, delta: { content: p.text }, finish_reason: null }],
-      });
+  return (raw) => {
+    const payload = sseData(raw);
+    if (!payload) return [];
+    let event: {
+      candidates?: Array<{ content?: { parts?: GeminiPart[] }; finishReason?: string }>;
+      promptFeedback?: { blockReason?: string };
+      modelVersion?: string;
+      error?: { code?: number; message?: string };
+    };
+    try {
+      event = JSON.parse(payload);
+    } catch {
+      return [];
     }
-  }
-  if (cand.finishReason) {
-    out.push({
-      id: baseId,
+    if (event.error) throw new ProviderError("Google Gemini", event.error.code ?? 500, payload);
+    if (event.promptFeedback?.blockReason) {
+      throw new ProviderError("Google Gemini", 400, `The request was blocked: ${event.promptFeedback.blockReason}`);
+    }
+    const chunk = (delta: unknown, finish_reason: string | null = null) => ({
+      id,
       object: "chat.completion.chunk",
       created,
-      model: baseModel,
-      choices: [{ index: 0, delta: {}, finish_reason: mapFinishReason(cand.finishReason) }],
+      model: event.modelVersion ?? "gemini",
+      choices: [{ index: 0, delta, finish_reason }],
     });
-  }
-  return out;
+    const cand = event.candidates?.[0];
+    const out: unknown[] = [];
+    for (const p of cand?.content?.parts ?? []) {
+      if (p.text && !p.thought) out.push(chunk({ content: p.text }));
+      if (p.functionCall) out.push(chunk({ tool_calls: [{ index: calls++, ...toToolCall(p) }] }));
+    }
+    if (cand?.finishReason) {
+      if (cand.finishReason === "MALFORMED_FUNCTION_CALL") throw new ProviderError("Google Gemini", 500, "The model wrote a broken tool call");
+      out.push(chunk({}, calls > 0 && cand.finishReason === "STOP" ? "tool_calls" : (mapFinishReason(cand.finishReason) ?? "content_filter")));
+    }
+    return out;
+  };
 }
 
 // ---------- helpers ----------
 
 function stripTrailingSlash(s: string): string {
   return s.endsWith("/") ? s.slice(0, -1) : s;
-}
-
-async function* streamSse(body: ReadableStream<Uint8Array>): AsyncGenerator<string, void, undefined> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let idx: number;
-      while ((idx = buffer.indexOf("\n\n")) !== -1) {
-        const message = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 2);
-        if (message.trim()) yield message;
-      }
-    }
-    if (buffer.trim()) yield buffer;
-  } finally {
-    reader.releaseLock();
-  }
 }

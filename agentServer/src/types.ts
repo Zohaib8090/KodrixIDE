@@ -73,6 +73,8 @@ export interface CanonicalToolCall {
     /** JSON-encoded string of arguments, per OpenAI's shape. */
     arguments: string;
   };
+  /** Provider data that must come back unchanged with the call (Gemini's thought signature). */
+  extra_content?: Record<string, unknown>;
 }
 
 export interface CanonicalToolDefinition {

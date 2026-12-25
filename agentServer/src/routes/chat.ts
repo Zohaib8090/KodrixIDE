@@ -6,10 +6,10 @@
  * canonical surface — to keep client code identical to direct OpenAI.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type { CanonicalChatRequest, CanonicalChatResponse } from "../types.js";
+import type { CanonicalChatRequest } from "../types.js";
 import { resolveApiKey, type ProviderRegistry } from "../core/providers.js";
 import { adapterFor, streamChunkTranslator } from "../adapters/registry.js";
-import { prepareMessages, DEFAULT_MEMORY_OPTIONS } from "../core/memory.js";
+import { ProviderError } from "../core/errors.js";
 
 export function registerChatRoutes(app: FastifyInstance, registry: ProviderRegistry): void {
   // The canonical OpenAI-compatible surface.
@@ -62,36 +62,27 @@ async function handleChat(
   let apiKey: string;
   try {
     apiKey = resolveApiKey(provider.apiKeyRef);
-  } catch (err) {
-    return reply.code(500).send({ error: (err as Error).message });
+  } catch {
+    return reply.code(500).send({ error: `${provider.label} has no API key yet`, status: 401 });
   }
 
-  // 3. Two-tier memory: optionally summarize older turns.
-  const systemPrompt = extractSystemPrompt(request.messages);
-  const prepared = await prepareMessages(
-    request.messages,
-    DEFAULT_MEMORY_OPTIONS,
-    registry,
-    systemPrompt
-  );
-  const finalRequest: CanonicalChatRequest = {
-    ...request,
-    messages: prepared.messages,
-  };
-
-  // 4. Dispatch to the provider adapter.
+  // 3. Dispatch to the provider adapter. The app keeps its conversation within the model's window
+  // itself (see AgentContext.kt); shortening it here too could separate a tool call from its result.
   const adapter = adapterFor(provider.protocol);
   const aborter = new AbortController();
-  req.raw.on("close", () => aborter.abort());
+  // The response, not the request: a request's "close" already fires when its body has been read.
+  reply.raw.on("close", () => {
+    if (!reply.raw.writableFinished) aborter.abort();
+  });
 
   let result: Awaited<ReturnType<typeof adapter.execute>>;
   try {
-    result = await adapter.execute(provider, finalRequest, { apiKey, signal: aborter.signal });
+    result = await adapter.execute(provider, request, { apiKey, signal: aborter.signal });
   } catch (err) {
-    return reply.code(502).send({ error: (err as Error).message });
+    return reply.code(502).send(errorBody(err));
   }
 
-  // 5. Return either JSON or a translated SSE stream.
+  // 4. Return either JSON or a translated SSE stream.
   if (!request.stream) {
     if (result.kind !== "json") {
       return reply.code(500).send({ error: "Provider returned a stream; expected non-streaming" });
@@ -103,6 +94,7 @@ async function handleChat(
     return reply.code(500).send({ error: "Provider returned JSON; expected streaming" });
   }
   const translator = streamChunkTranslator(provider);
+  reply.hijack();
   reply.raw.setHeader("Content-Type", "text/event-stream; charset=utf-8");
   reply.raw.setHeader("Cache-Control", "no-cache, no-transform");
   reply.raw.setHeader("Connection", "keep-alive");
@@ -121,9 +113,7 @@ async function handleChat(
     }
     reply.raw.write("data: [DONE]\n\n");
   } catch (err) {
-    reply.raw.write(
-      `data: ${JSON.stringify({ error: (err as Error).message })}\n\n`
-    );
+    reply.raw.write(`data: ${JSON.stringify(errorBody(err))}\n\n`);
   } finally {
     reply.raw.end();
   }
@@ -131,14 +121,8 @@ async function handleChat(
   return reply;
 }
 
-function extractSystemPrompt(messages: CanonicalChatRequest["messages"]): string | null {
-  const parts: string[] = [];
-  for (const m of messages) {
-    if (m.role === "system" && typeof m.content === "string") parts.push(m.content);
-  }
-  if (parts.length === 0) return null;
-  return parts.join("\n\n");
+/** `status` is the provider's own, so the app knows whether trying again makes sense. */
+function errorBody(err: unknown): { error: string; status?: number } {
+  const error = err instanceof Error ? err.message : String(err);
+  return err instanceof ProviderError ? { error, status: err.status } : { error };
 }
-
-// Suppress unused warning for type-only import.
-export type { CanonicalChatResponse };

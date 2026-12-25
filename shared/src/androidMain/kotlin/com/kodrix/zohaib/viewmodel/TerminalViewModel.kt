@@ -103,41 +103,80 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val _isAgentMode = MutableStateFlow(false)
     val isAgentMode = _isAgentMode.asStateFlow()
 
-    /** Toggle agent mode: spawns/stops the local agent server (AutoAgent talks to it over HTTP). */
+    /** Agent mode starts the local agent server, which passes the agent's requests on to the AI provider. */
     fun toggleAgentMode(enabled: Boolean) {
         _isAgentMode.value = enabled
         viewModelScope.launch(Dispatchers.IO) {
-            if (enabled) agentServerLauncher.start() else agentServerLauncher.stop()
+            if (enabled) agentServerLauncher.start() else {
+                autoAgent.stop()
+                agentServerLauncher.stop()
+            }
         }
     }
 
-    // The Hermes-style agent runtime. Talks to the local agent server
-    // (spawned by AgentServerLauncher when the user toggles agent mode on).
-    // Has its own state flows for messages / status / pending tool approvals
-    // that the new AgentPanel Compose UI binds to.
     val autoAgent: com.kodrix.zohaib.agent.AutoAgent by lazy {
-        val http = com.kodrix.zohaib.agent.AiHttpClient("http://127.0.0.1:3080")
-        val toolRegistry = com.kodrix.zohaib.agent.ToolRegistry(com.kodrix.zohaib.agent.StandardTools.all)
-        val fs = com.kodrix.zohaib.agent.hermes.AndroidFileSystem(java.io.File(application.filesDir, "agent"))
-        val skillLoader = com.kodrix.zohaib.agent.hermes.SkillLoader(fs, "skills")
-        skillLoader.loadAll()
-        val memory = com.kodrix.zohaib.agent.hermes.MemoryStore(fs, "memory.json")
-        val subagent = com.kodrix.zohaib.agent.hermes.Subagent(skillLoader, memory)
-        val agentScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
+        val http = com.kodrix.zohaib.agent.AiHttpClient(restartServer = {
+            withContext(Dispatchers.IO) { agentServerLauncher.start() }
+        })
         com.kodrix.zohaib.agent.AutoAgent(
-            http = http,
-            registry = toolRegistry,
-            skills = skillLoader,
-            memory = memory,
-            subagent = subagent,
-            scope = agentScope,
+            client = http,
+            listProviders = http::listProviders,
+            scope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+            onProjectChanged = ::reloadAfterAgent,
         )
     }
 
+    /** Points the agent at the open project. */
+    fun openProjectInAgent(name: String?) {
+        autoAgent.setProject(name?.let {
+            com.kodrix.zohaib.agent.androidAgentProject(getApplication(), java.io.File(projectsRoot, it), ::editorProblems)
+        })
+    }
+
+    /** Saves open edits first: the agent works with the files on disk. */
+    fun sendToAgent(text: String) {
+        viewModelScope.launch {
+            val unsaved = _openTabs.value.filter { it.isModified }
+            withContext(Dispatchers.IO) {
+                unsaved.forEach { tab -> runCatching { tab.file.writeText(tab.text.text) } }
+            }
+            _openTabs.value = _openTabs.value.map { tab ->
+                if (unsaved.any { it.file == tab.file && it.text.text == tab.text.text }) tab.copy(isModified = false) else tab
+            }
+            autoAgent.send(text)
+        }
+    }
+
+    /** Shows the agent's work in the file tree and in open tabs. A tab with unsaved typing is left alone. */
+    private fun reloadAfterAgent() {
+        viewModelScope.launch {
+            _activeProject.value?.let { name -> withContext(Dispatchers.IO) { refreshFileTree(java.io.File(projectsRoot, name)) } }
+            refreshGitStatus()
+            for (tab in _openTabs.value.filter { !it.isModified }) {
+                val now = withContext(Dispatchers.IO) {
+                    runCatching { tab.file.takeIf { it.isFile && it.length() < 2_000_000 }?.readText() }.getOrNull()
+                } ?: continue
+                if (now == tab.text.text) continue
+                _openTabs.value = _openTabs.value.map {
+                    if (it.file != tab.file || it.isModified) return@map it
+                    val text = TextFieldValue(now, TextRange(minOf(it.text.selection.start, now.length)))
+                    it.history.record(stepOf(it.text), stepOf(text)) // so Undo can take back the agent's change
+                    it.copy(text = text)
+                }
+                languageServers.change(tab.file, now)
+            }
+        }
+    }
+
+    /** The errors in [file] after the agent changed it; null when no language server runs for it. */
+    private suspend fun editorProblems(file: java.io.File): String? = withContext(Dispatchers.IO) {
+        languageServers.check(file)?.filter { (it.severity ?: 1) == 1 }?.take(15)
+            ?.joinToString("\n") { "line ${it.range.start.line + 1}: ${it.message}" }
+    }
+
     /** Whether the local agent server is healthy. Polled by the IDEView. */
-    val agentServerHealthy: kotlinx.coroutines.flow.MutableStateFlow<Boolean> =
-        kotlinx.coroutines.flow.MutableStateFlow(false)
-    
+    val agentServerHealthy: MutableStateFlow<Boolean> = MutableStateFlow(false)
+
     private val _aiChatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val aiChatMessages = _aiChatMessages.asStateFlow()
     private val _isAiThinking = MutableStateFlow(false)
@@ -2069,6 +2108,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         super.onCleared()
         aiManager.stopEngine()
         languageServers.stopAll()
+        autoAgent.clear()
+        agentServerLauncher.stop()
         // Stop foreground service
         KodrixService.stop(getApplication())
 

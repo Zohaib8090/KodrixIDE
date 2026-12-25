@@ -1,4 +1,4 @@
-import { promises as fs } from "node:fs";
+import { promises as fs, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ProviderConfig } from "../types.js";
@@ -271,7 +271,7 @@ export function resolveApiKey(ref: string): string {
   if (ref.startsWith("literal:")) return ref.slice(8);
   if (ref.startsWith("file:")) {
     // Synchronous fs.readFileSync is fine here — keys are tiny.
-    return require("node:fs").readFileSync(ref.slice(5), "utf8").trim();
+    return readFileSync(ref.slice(5), "utf8").trim();
   }
   if (ref.startsWith("secret:")) {
     throw new Error(

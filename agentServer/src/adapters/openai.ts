@@ -15,6 +15,8 @@ import type {
   ProviderAdapter,
   ProviderConfig,
 } from "../types.js";
+import { ProviderError } from "../core/errors.js";
+import { sseData, streamSse } from "../core/sse.js";
 
 export class OpenAIAdapter implements ProviderAdapter {
   readonly protocol = "openai" as const;
@@ -29,7 +31,7 @@ export class OpenAIAdapter implements ProviderAdapter {
       "Content-Type": "application/json",
       Authorization: `Bearer ${options.apiKey}`,
     };
-    const body = JSON.stringify(request);
+    const body = JSON.stringify(toWire(request, provider));
 
     const res = await fetch(url, {
       method: "POST",
@@ -42,7 +44,7 @@ export class OpenAIAdapter implements ProviderAdapter {
       // Surface the provider's error body verbatim — it's the most
       // useful thing to show the user when the request fails.
       const text = await res.text();
-      throw new Error(`OpenAI-compat provider ${provider.id} returned ${res.status}: ${text}`);
+      throw new ProviderError(provider.label, res.status, text);
     }
 
     if (request.stream) {
@@ -65,10 +67,8 @@ export class OpenAIAdapter implements ProviderAdapter {
  * the canonical schema before forwarding it to the client.
  */
 export function translateOpenAIChunk(raw: string): unknown | null {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith("data:")) return null;
-  const payload = trimmed.slice(5).trim();
-  if (payload === "[DONE]") return null;
+  const payload = sseData(raw);
+  if (!payload || payload === "[DONE]") return null;
   try {
     return JSON.parse(payload);
   } catch {
@@ -78,44 +78,19 @@ export function translateOpenAIChunk(raw: string): unknown | null {
 
 // ---- helpers ----
 
-function stripTrailingSlash(s: string): string {
-  return s.endsWith("/") ? s.slice(0, -1) : s;
+/** Leaves out what only this server or another provider understands; strict APIs refuse unknown fields. */
+function toWire(request: CanonicalChatRequest, provider: ProviderConfig): unknown {
+  const { provider: _provider, ...rest } = request;
+  const keepsExtra = provider.baseUrl.includes("googleapis.com");
+  if (keepsExtra) return rest;
+  return {
+    ...rest,
+    messages: rest.messages.map((m) =>
+      m.tool_calls ? { ...m, tool_calls: m.tool_calls.map(({ extra_content: _extra, ...tc }) => tc) } : m
+    ),
+  };
 }
 
-/**
- * Convert a Web ReadableStream to an AsyncIterable of SSE data payloads.
- * Each yielded item is the full data line, e.g. "data: {...}\n\n".
- *
- * Why a hand-rolled parser instead of an EventSource client: EventSource
- * is browser-only. The server-side equivalent needs us to parse the
- * framing ourselves. The OpenAI/Anthropic/Gemini SSE format is just
- * "data: <json>\n\n" separated by blank lines, so a minimal parser is
- * enough and avoids yet another dependency.
- */
-async function* streamSse(
-  body: ReadableStream<Uint8Array>
-): AsyncGenerator<string, void, undefined> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
-
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-
-      // Split on the SSE message boundary (blank line).
-      let idx: number;
-      while ((idx = buffer.indexOf("\n\n")) !== -1) {
-        const message = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 2);
-        if (message.trim()) yield message;
-      }
-    }
-    // Flush any trailing data not terminated by blank line.
-    if (buffer.trim()) yield buffer;
-  } finally {
-    reader.releaseLock();
-  }
+function stripTrailingSlash(s: string): string {
+  return s.endsWith("/") ? s.slice(0, -1) : s;
 }

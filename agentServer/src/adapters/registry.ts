@@ -8,11 +8,11 @@
  */
 import type { ProviderAdapter, ProviderConfig, ProviderProtocol } from "../types.js";
 import { OpenAIAdapter } from "./openai.js";
-import { AnthropicAdapter, translateAnthropicStreamChunk } from "./anthropic.js";
-import { GeminiAdapter, translateGeminiStreamChunk } from "./gemini.js";
+import { AnthropicAdapter, anthropicStreamTranslator } from "./anthropic.js";
+import { GeminiAdapter, geminiStreamTranslator } from "./gemini.js";
 import { CohereAdapter, translateCohereStreamChunk } from "./cohere.js";
 import { BedrockAdapter, translateBedrockStreamChunk } from "./bedrock.js";
-import { VertexAdapter, translateVertexStreamChunk } from "./vertex.js";
+import { VertexAdapter, vertexStreamTranslator } from "./vertex.js";
 import { translateOpenAIChunk } from "./openai.js";
 
 const ADAPTERS: Record<ProviderProtocol, ProviderAdapter> = {
@@ -30,7 +30,7 @@ export function adapterFor(protocol: ProviderProtocol): ProviderAdapter {
   return a;
 }
 
-/** Get the streaming translator for a provider. */
+/** Makes the streaming translator for one answer. Never share one between requests: some keep state. */
 export function streamChunkTranslator(provider: ProviderConfig): (raw: string) => unknown[] {
   switch (provider.protocol) {
     case "openai": {
@@ -40,14 +40,14 @@ export function streamChunkTranslator(provider: ProviderConfig): (raw: string) =
       };
     }
     case "anthropic":
-      return translateAnthropicStreamChunk;
+      return anthropicStreamTranslator();
     case "gemini":
-      return translateGeminiStreamChunk;
+      return geminiStreamTranslator();
     case "cohere":
       return translateCohereStreamChunk;
     case "bedrock":
       return translateBedrockStreamChunk;
     case "vertex":
-      return translateVertexStreamChunk;
+      return vertexStreamTranslator();
   }
 }

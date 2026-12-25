@@ -24,7 +24,8 @@ import type {
   ProviderConfig,
 } from "../types.js";
 import { promises as fs } from "node:fs";
-import { translateRequest as geminiTranslateRequest, translateResponse as geminiTranslateResponse, translateGeminiStreamChunk } from "./gemini.js";
+import { translateRequest as geminiTranslateRequest, translateResponse as geminiTranslateResponse } from "./gemini.js";
+import { streamSse } from "../core/sse.js";
 
 interface ServiceAccountKey {
   type: string;
@@ -56,7 +57,7 @@ export class VertexAdapter implements ProviderAdapter {
 
     // baseUrl format: "https://{region}-aiplatform.googleapis.com"
     const baseUrl = stripTrailingSlash(provider.baseUrl);
-    const action = request.stream ? "streamGenerateContent" : "generateContent";
+    const action = request.stream ? "streamGenerateContent?alt=sse" : "generateContent";
     const path = `/v1/projects/${encodeURIComponent(key.project_id)}/locations/global/publishers/google/models/${encodeURIComponent(request.model)}:${action}`;
     const url = `${baseUrl}${path}`;
 
@@ -82,7 +83,7 @@ export class VertexAdapter implements ProviderAdapter {
       if (!res.body) throw new Error(`Vertex ${provider.id}: no body on streaming response`);
       // Reuse the Gemini SSE framing — same wire format on the wire.
       // Wrap the raw stream as a string-passing stream for the unified pipeline.
-      return { kind: "stream", stream: streamRawSse(res.body) };
+      return { kind: "stream", stream: streamSse(res.body) };
     }
     const json = (await res.json()) as unknown;
     return { kind: "json", body: geminiTranslateResponse(json) };
@@ -166,30 +167,6 @@ async function getAccessToken(key: ServiceAccountKey): Promise<string> {
   return out.access_token;
 }
 
-// ---------- SSE pass-through (Vertex uses same framing as Gemini) ----------
-
-async function* streamRawSse(body: ReadableStream<Uint8Array>): AsyncGenerator<string, void, undefined> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder("utf-8");
-  let buffer = "";
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      let idx: number;
-      while ((idx = buffer.indexOf("\n\n")) !== -1) {
-        const message = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 2);
-        if (message.trim()) yield message;
-      }
-    }
-    if (buffer.trim()) yield buffer;
-  } finally {
-    reader.releaseLock();
-  }
-}
-
 // ---------- helpers ----------
 
 function stripTrailingSlash(s: string): string {
@@ -197,7 +174,7 @@ function stripTrailingSlash(s: string): string {
 }
 
 // Re-export the Gemini stream translator; Vertex chunks are wire-identical.
-export { translateGeminiStreamChunk, translateGeminiStreamChunk as translateVertexStreamChunk } from "./gemini.js";
+export { geminiStreamTranslator as vertexStreamTranslator } from "./gemini.js";
 export function translateRequest(
   req: CanonicalChatRequest
 ): import("./gemini.js").GeminiRequest {

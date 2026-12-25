@@ -4,190 +4,177 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/**
- * The 10 starter tools the agent can call. Each is a tiny class that
- * implements [Tool] with a hard-coded schema + executor.
- *
- * Safe tools (read-only) can be auto-approved in auto-run mode; unsafe
- * tools (write/exec) always ask the user.
- */
+/** The coding tools. Few on purpose: a model picks better from a short list. */
 object StandardTools {
-
-    // ---- READ-ONLY (auto-approve) ----
-
-    class ReadFileTool : Tool {
-        override val name = "read_file"
-        override val description = "Read the contents of a file at the given path (relative to project root, or absolute)."
-        override val safe = true
-        override val parametersSchema = Schemas.objectSchema(
-            mapOf("path" to mapOf("type" to "string", "description" to "File path to read"))
-        )
-        override suspend fun execute(args: JsonObject, context: ToolContext): String =
-            context.readFile(args.requireString("path"))
+    private class SimpleTool(
+        override val name: String,
+        override val kind: ToolKind,
+        override val description: String,
+        override val parameters: JsonObject,
+        private val label: (JsonObject) -> String,
+        private val run: suspend (JsonObject, ToolContext) -> String,
+    ) : Tool {
+        override fun summary(args: JsonObject) = label(args)
+        override suspend fun execute(args: JsonObject, context: ToolContext) = run(args, context)
     }
 
-    class ListDirTool : Tool {
-        override val name = "list_dir"
-        override val description = "List files and subdirectories at the given path. Returns absolute paths."
-        override val safe = true
-        override val parametersSchema = Schemas.objectSchema(
-            mapOf(
-                "path" to mapOf("type" to "string", "description" to "Directory path; default is project root"),
-                "max_depth" to mapOf("type" to "integer", "description" to "Recursion depth; 1 = one level", "default" to "1"),
-            )
-        )
-        override suspend fun execute(args: JsonObject, context: ToolContext): String {
-            val path = args.optionalString("path", ".")
-            val depth = args.optionalInt("max_depth", 1)
-            val entries = context.listDir(path, depth)
-            return if (entries.isEmpty()) "(empty)" else entries.joinToString("\n")
-        }
-    }
+    private val path = Param("path", "string", "Path relative to the project root", true)
 
-    class GrepTool : Tool {
-        override val name = "grep"
-        override val description = "Search files for a regex pattern. Returns matching lines as `path:line:text`."
-        override val safe = true
-        override val parametersSchema = Schemas.objectSchema(
-            mapOf(
-                "pattern" to mapOf("type" to "string", "description" to "Regular expression to search for"),
-                "glob" to mapOf("type" to "string", "description" to "Optional file glob, e.g. *.kt"),
-                "path" to mapOf("type" to "string", "description" to "Directory to search; default is project root"),
-            )
-        )
-        override suspend fun execute(args: JsonObject, context: ToolContext): String {
-            val pattern = args.requireString("pattern")
-            val glob = args.optionalString("glob").takeIf { it.isNotEmpty() }
-            val path = args.optionalString("path").takeIf { it.isNotEmpty() }
-            val matches = context.grep(pattern, glob, path)
-            return if (matches.isEmpty()) "(no matches)" else matches.joinToString("\n")
-        }
-    }
-
-    class LspDiagnosticsTool : Tool {
-        override val name = "lsp_diagnostics"
-        override val description = "Get syntax errors and warnings for a file from the language server."
-        override val safe = true
-        override val parametersSchema = Schemas.objectSchema(
-            mapOf("path" to mapOf("type" to "string", "description" to "File path"))
-        )
-        override suspend fun execute(args: JsonObject, context: ToolContext): String =
-            context.lspDiagnostics(args.requireString("path"))
-    }
-
-    class GitStatusTool : Tool {
-        override val name = "git_status"
-        override val description = "Show the current git status (modified/staged/untracked files)."
-        override val safe = true
-        override val parametersSchema = Schemas.objectSchema(emptyMap())
-        override suspend fun execute(args: JsonObject, context: ToolContext): String =
-            context.runGit(listOf("status"))
-    }
-
-    // ---- WRITE (always ask) ----
-
-    class WriteFileTool : Tool {
-        override val name = "write_file"
-        override val description = "Create or overwrite a file. Creates parent directories as needed."
-        override val parametersSchema = Schemas.objectSchema(
-            mapOf(
-                "path" to mapOf("type" to "string", "description" to "File path to write"),
-                "content" to mapOf("type" to "string", "description" to "Full file content"),
-            )
-        )
-        override suspend fun execute(args: JsonObject, context: ToolContext): String {
-            val path = args.requireString("path")
-            val content = args.requireString("content")
-            context.writeFile(path, content)
-            return "wrote $path (${content.length} bytes)"
-        }
-    }
-
-    class EditFileTool : Tool {
-        override val name = "edit_file"
-        override val description = "Replace an exact string in a file. Fails if the old_string is not found."
-        override val parametersSchema = Schemas.objectSchema(
-            mapOf(
-                "path" to mapOf("type" to "string", "description" to "File to edit"),
-                "old_string" to mapOf("type" to "string", "description" to "Exact substring to find"),
-                "new_string" to mapOf("type" to "string", "description" to "Replacement content"),
-            )
-        )
-        override suspend fun execute(args: JsonObject, context: ToolContext): String {
-            val path = args.requireString("path")
-            val oldStr = args.requireString("old_string")
-            val newStr = args.requireString("new_string")
-            val current = context.readFile(path)
-            if (!current.contains(oldStr)) {
-                throw RuntimeException("old_string not found in $path (no exact match)")
-            }
-            val updated = current.replace(oldStr, newStr)
-            context.writeFile(path, updated)
-            return "edited $path (replaced ${oldStr.length} chars with ${newStr.length})"
-        }
-    }
-    class RunShellTool : Tool {
-        override val name = "run_shell"
-        override val description = "Run a shell command in the project root. Returns combined stdout+stderr. Use with care."
-        override val parametersSchema = Schemas.objectSchema(
-            mapOf(
-                "command" to mapOf("type" to "string", "description" to "Shell command to execute"),
-                "timeout_ms" to mapOf("type" to "integer", "description" to "Optional timeout in ms; default 30000"),
-            )
-        )
-        override suspend fun execute(args: JsonObject, context: ToolContext): String {
-            val cmd = args.requireString("command")
-            val timeout = args.optionalInt("timeout_ms", 30_000).toLong()
-            return context.runShell(cmd, timeout)
-        }
-    }
-
-    class GitCommitTool : Tool {
-        override val name = "git_commit"
-        override val description = "Stage all changes and commit with the given message."
-        override val parametersSchema = Schemas.objectSchema(
-            mapOf("message" to mapOf("type" to "string", "description" to "Commit message"))
-        )
-        override suspend fun execute(args: JsonObject, context: ToolContext): String {
-            val msg = args.requireString("message")
-            context.runGit(listOf("add", "-A"))
-            return context.runGit(listOf("commit", "-m", msg))
-        }
-    }
-
-    // ---- META (always ask) ----
-
-    class AskUserTool : Tool {
-        override val name = "ask_user"
-        override val description = "Ask the user a multiple-choice question. Returns the selected option."
-        override val parametersSchema = Schemas.objectSchema(
-            mapOf(
-                "question" to mapOf("type" to "string", "description" to "Question to ask"),
-                "options" to mapOf("type" to "array", "description" to "List of 2-5 option labels"),
-            )
-        )
-        override suspend fun execute(args: JsonObject, context: ToolContext): String {
-            val question = args.requireString("question")
-            // The `options` arg is an array; in this simple impl we just return
-            // a string and let the UI prompt. The ToolContext's askUser returns
-            // a String? synchronously; here we'd ideally use a suspend function
-            // on the context but for v1 the UI surfaces the ask_user call as a
-            // tool result and the user can reply via the chat.
-            return "ASK: $question"
-        }
-    }
-
-    /** All 10 tools in a stable order. */
     val all: List<Tool> = listOf(
-        ReadFileTool(),
-        ListDirTool(),
-        GrepTool(),
-        LspDiagnosticsTool(),
-        GitStatusTool(),
-        WriteFileTool(),
-        EditFileTool(),
-        RunShellTool(),
-        GitCommitTool(),
-        AskUserTool(),
+        SimpleTool(
+            "read_file", ToolKind.READ,
+            "Read a text file. Each line starts with its number and a tab, which are not part of the file. Long files come in parts.",
+            schema(path, Param("offset", "integer", "First line to read (from 1)"), Param("limit", "integer", "How many lines; default 1000")),
+            { it.optionalString("path") },
+            { a, c -> c.files.read(a.requireString("path"), a.optionalInt("offset", 1), a.optionalInt("limit", 1000).coerceIn(1, 3000)) },
+        ),
+        SimpleTool(
+            "list_files", ToolKind.READ,
+            "List a folder. Dependency, build and git folders are named but not opened.",
+            schema(Param("path", "string", "Folder; default is the project root"), Param("depth", "integer", "Levels to go down; default 2")),
+            { it.optionalString("path", ".") },
+            { a, c -> c.files.list(a.optionalString("path", "."), a.optionalInt("depth", 2).coerceIn(1, 6)) },
+        ),
+        SimpleTool(
+            "find_files", ToolKind.READ,
+            "Find files by name, for example *.kt or src/**/*.test.ts.",
+            schema(Param("glob", "string", "Pattern", true)),
+            { it.optionalString("glob") },
+            { a, c -> c.files.find(a.requireString("glob")) },
+        ),
+        SimpleTool(
+            "search", ToolKind.READ,
+            "Search the text of the project's files with a regular expression. Returns path:line: text.",
+            schema(
+                Param("pattern", "string", "Regular expression", true),
+                Param("glob", "string", "Only files matching this, e.g. *.py"),
+                Param("path", "string", "Only this folder or file"),
+                Param("ignore_case", "boolean", "Ignore upper and lower case"),
+            ),
+            { it.optionalString("pattern") },
+            { a, c ->
+                c.files.search(
+                    a.requireString("pattern"),
+                    a.optionalString("glob").ifEmpty { null },
+                    a.optionalString("path").ifEmpty { null },
+                    a.optionalBoolean("ignore_case"),
+                )
+            },
+        ),
+        SimpleTool(
+            "edit_file", ToolKind.EDIT,
+            "Replace text in a file you have read. old_string must match exactly one place, spaces included, without the line numbers. The result shows any syntax error it caused.",
+            schema(
+                path,
+                Param("old_string", "string", "Text to replace", true),
+                Param("new_string", "string", "New text", true),
+                Param("replace_all", "boolean", "Replace every match"),
+            ),
+            { it.optionalString("path") },
+            { a, c ->
+                val p = a.requireString("path")
+                c.files.edit(p, a.requireString("old_string"), a.requireString("new_string"), a.optionalBoolean("replace_all")) + syntax(p, c)
+            },
+        ),
+        SimpleTool(
+            "write_file", ToolKind.EDIT,
+            "Create a file, or replace a whole file you have read. For a small change use edit_file.",
+            schema(path, Param("content", "string", "The complete file", true)),
+            { it.optionalString("path") },
+            { a, c ->
+                val p = a.requireString("path")
+                c.files.write(p, a.requireString("content")) + syntax(p, c)
+            },
+        ),
+        SimpleTool(
+            "delete_file", ToolKind.EDIT, "Delete one file.", schema(path),
+            { it.optionalString("path") },
+            { a, c -> c.files.delete(a.requireString("path")) },
+        ),
+        SimpleTool(
+            "run_command", ToolKind.COMMAND,
+            "Run a shell command in the project folder and get its output and exit code. Nobody can type answers, so use flags such as --yes. " +
+                "Set background=true for something that keeps running, like a dev server; then use background_process to read or stop it.",
+            schema(
+                Param("command", "string", "The command", true),
+                Param("timeout_seconds", "integer", "Limit; default 120, at most 1200"),
+                Param("background", "boolean", "Keep it running and return at once"),
+            ),
+            { it.optionalString("command") },
+            { a, c ->
+                val cmd = a.requireString("command")
+                if (a.optionalBoolean("background")) c.commands.start(cmd)
+                else c.commands.run(cmd, a.optionalInt("timeout_seconds", 120).coerceIn(1, 1200) * 1000L, c.onOutput).forModel()
+            },
+        ),
+        SimpleTool(
+            "background_process", ToolKind.INTERNAL,
+            "Read the new output of a background process, or stop it.",
+            schema(Param("id", "integer", "Its number", true), Param("action", "string", "read or stop", true)),
+            { "${it.optionalString("action")} ${it.optionalString("id")}" },
+            { a, c ->
+                val id = a.optionalInt("id", 0)
+                try {
+                    if (a.optionalString("action") == "stop") c.commands.stop(id) else c.commands.read(id)
+                } catch (e: IllegalArgumentException) {
+                    throw ToolError("${e.message}. Running: ${c.commands.running().ifEmpty { "none" }}")
+                }
+            },
+        ),
+        SimpleTool(
+            "update_plan", ToolKind.INTERNAL,
+            "Show the user your plan and keep it current. Use it for work with three or more steps. Send the whole list each time, with one step in progress.",
+            schema(
+                Param("steps", "array", "The steps in order", true, buildJsonObject {
+                    put("type", "object")
+                    put("properties", buildJsonObject {
+                        put("text", buildJsonObject { put("type", "string"); put("description", "What gets done") })
+                        put("state", buildJsonObject { put("type", "string"); put("description", "todo, doing or done") })
+                    })
+                }),
+            ),
+            { "" },
+            { a, c ->
+                val steps = a.array("steps").mapNotNull { el ->
+                    val o = el as? JsonObject ?: return@mapNotNull null
+                    val text = o.optionalString("text").trim()
+                    if (text.isEmpty()) null else PlanStep(text, when (o.optionalString("state")) {
+                        "done" -> PlanStep.State.DONE
+                        "doing" -> PlanStep.State.DOING
+                        else -> PlanStep.State.TODO
+                    })
+                }
+                if (steps.isEmpty()) throw ToolError("steps is empty. Send a list of {text, state}.")
+                c.setPlan(steps)
+                "Plan updated."
+            },
+        ),
+        SimpleTool(
+            "ask_user", ToolKind.INTERNAL,
+            "Ask the user one question, only when the answer changes what you build and no sensible default exists. Permission for commands is asked for by the app, not by you.",
+            schema(
+                Param("question", "string", "The question", true),
+                Param("options", "array", "2 to 4 short answers, best first", false, buildJsonObject { put("type", "string") }),
+            ),
+            { it.optionalString("question") },
+            { a, c -> "The user answered: " + c.ask(a.requireString("question"), a.array("options").mapNotNull { it.textOrNull() }.take(4)) },
+        ),
     )
+
+    /** After an edit: what is wrong with the file now, so that a typo is fixed at once and not found at the end. */
+    private suspend fun syntax(path: String, c: ToolContext): String {
+        val f = c.files.resolve(path)
+        if (f.extension.lowercase() == "json" && f.name != "tsconfig.json") {
+            return try { kotlinx.serialization.json.Json.parseToJsonElement(f.readText()); "" } catch (e: Exception) {
+                "\nWarning: this is not valid JSON now: ${e.message?.lineSequence()?.firstOrNull()}"
+            }
+        }
+        val editor = c.editorProblems(path)
+        if (!editor.isNullOrBlank()) return "\nThe editor reports:\n$editor"
+        val cmd = ProjectChecks.syntaxCommand(f) ?: return ""
+        val r = c.commands.run(cmd, 20_000)
+        // Only a real syntax error counts: a language that isn't installed says nothing about the file.
+        val isError = r.exitCode != 0 && r.output.contains("syntax", ignoreCase = true)
+        return if (r.timedOut || !isError) "" else "\nSyntax check failed:\n${r.output.trim().takeLast(1_500)}"
+    }
 }

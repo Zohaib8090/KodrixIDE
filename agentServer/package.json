@@ -15,6 +15,7 @@
     "start": "node dist/server.js",
     "dev": "tsx watch src/server.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsx --test test/*.test.ts",
     "smoke": "node scripts/smoke.mjs"
   },
   "engines": {

@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -45,6 +46,8 @@ class LanguageServers(
     private val startLock = Mutex()
     private val installLock = Mutex()
     private val failures = ConcurrentHashMap<String, Int>()
+    /** When a server last reported on a path. */
+    private val reportedAt = ConcurrentHashMap<String, Long>()
     private val suggested = ConcurrentHashMap.newKeySet<String>()
 
     private val _diagnostics = MutableStateFlow<Map<String, List<Diagnostic>>>(emptyMap())
@@ -115,6 +118,23 @@ class LanguageServers(
 
     suspend fun complete(file: File, text: String, offset: Int): List<CompletionItem> =
         sessionOf(file)?.complete(file.absolutePath, text, offset).orEmpty()
+
+    /**
+     * What the server says about [file] as it is on disk now, or null when none is running for
+     * this kind of file or it does not answer in time.
+     */
+    suspend fun check(file: File): List<Diagnostic>? {
+        if (_status.value[file.extension.lowercase()]?.state != State.READY) return null
+        val path = file.absolutePath
+        val wasOpen = sessionOf(file) != null
+        val asked = System.nanoTime()
+        openNow(file, file.readText()) ?: return null
+        // Servers send a first, often incomplete, list quickly; give them a moment to finish it.
+        val answered = withTimeoutOrNull(4_000) { while ((reportedAt[path] ?: 0L) < asked) delay(100); delay(400); true }
+        val found = if (answered == null) null else _diagnostics.value[path].orEmpty()
+        if (!wasOpen) close(file)
+        return found
+    }
 
     /** Backs `kodrix complete`: the same server and request as the editor uses. */
     suspend fun probe(file: File, offset: Int?): List<String> {
@@ -282,6 +302,7 @@ class LanguageServers(
         val session = LspSession(client, scope)
         client.onDiagnosticsReceived = { params ->
             pathOfUri(params.uri)?.let { path ->
+                reportedAt[path] = System.nanoTime()
                 _diagnostics.update { if (params.diagnostics.isEmpty()) it - path else it + (path to params.diagnostics) }
             }
         }

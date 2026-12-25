@@ -121,6 +121,11 @@ private fun TabStrip(viewModel: TerminalViewModel, viewportId: Int, activeIndex:
                         tab.file.name, color = if (active) Palette.Text else Palette.Muted, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)
                     )
+                    // Two files with one name, often from two projects: the folder tells them apart.
+                    if (tabs.count { it.file.name == tab.file.name } > 1) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(tab.file.parentFile?.name.orEmpty(), color = Palette.Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 90.dp))
+                    }
                     IconButton(onClick = { viewModel.requestCloseTab(index) }, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Default.Close, "Close ${tab.file.name}", tint = Palette.Muted, modifier = Modifier.size(15.dp))
                     }

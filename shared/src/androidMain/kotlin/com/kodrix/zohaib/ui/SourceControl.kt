@@ -67,7 +67,7 @@ fun SourceControlContent(viewModel: TerminalViewModel) {
                 else -> {
                     item(key = "branch") {
                         Row(
-                            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { choosingBranch = true }.padding(horizontal = 16.dp),
+                            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { choosingBranch = true }.padding(horizontal = 16.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Default.AccountTree, null, tint = Palette.Muted, modifier = Modifier.size(18.dp))

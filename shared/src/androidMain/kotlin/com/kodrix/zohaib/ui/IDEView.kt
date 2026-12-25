@@ -25,6 +25,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,8 +90,8 @@ private fun Workspace(viewModel: TerminalViewModel) {
                     androidx.compose.animation.AnimatedVisibility(sidebarOpen, enter = fadeIn(), exit = fadeOut()) {
                         Box(
                             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(
-                                interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close panel"
-                            ) { viewModel.toggleSidebar(false) }
+                                interactionSource = remember { MutableInteractionSource() }, indication = null
+                            ) { viewModel.toggleSidebar(false) }.semantics { contentDescription = "Close panel" }
                         )
                     }
                     androidx.compose.animation.AnimatedVisibility(sidebarOpen, enter = slideInHorizontally { -it }, exit = slideOutHorizontally { -it }) {

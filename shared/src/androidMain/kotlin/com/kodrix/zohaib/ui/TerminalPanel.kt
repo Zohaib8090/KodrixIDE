@@ -192,6 +192,6 @@ fun TerminalComponent(viewModel: TerminalViewModel, instance: TerminalInstance?)
             }
             view.setTextSize(fontPixels)
         },
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize().padding(start = 8.dp)
     )
 }

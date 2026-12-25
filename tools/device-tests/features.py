@@ -201,7 +201,7 @@ def unsaved_text_survives():
 
 def closing_asks():
     hide_keyboard()
-    tap("Close main.js", wait=1)
+    tap("Close main.js", last=True, wait=1)
     expect(find("Don't save"), "closing did not ask about unsaved changes")
     shot("42-unsaved")
     tap("Don't save", wait=1)

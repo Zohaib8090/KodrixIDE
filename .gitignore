@@ -60,6 +60,7 @@ __pycache__/
 tmp_extract_*/
 data/
 *.py
+!tools/device-tests/*.py
 !scratch/patcher.py
 
 # Documentation & Context

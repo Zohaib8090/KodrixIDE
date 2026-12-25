@@ -716,9 +716,12 @@ class DesktopIDEViewModel : BaseIDEViewModel() {
         scope.cancel()
     }
 
-    /** Extracts a string value from a flat JSON payload without needing org.json. */
-    private fun jsonStr(json: String, key: String): String =
-        Regex("\"\"\"+Regex.escape(key)+"\"\\\\\"\"+\\s*:\\s*\"([^\"]*)\""").find(json)?.groupValues?.getOrElse(1) { "" } ?: ""
+    private fun jsonStr(json: String, key: String): String = try {
+        (kotlinx.serialization.json.Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject)
+            ?.get(key)?.let { it as? kotlinx.serialization.json.JsonPrimitive }?.content ?: ""
+    } catch (_: IllegalArgumentException) {
+        ""
+    }
 }
 
 data class FileNode(

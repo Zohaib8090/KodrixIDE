@@ -98,7 +98,7 @@ class LspSession(
     }
 
     fun saved(path: String) {
-        if (path !in documents) return
+        if (!documents.containsKey(path)) return
         queue.trySend {
             deliver(path)
             connection.sendNotification(
@@ -120,7 +120,7 @@ class LspSession(
 
     /** Suggestions at [offset] of [text], which becomes the server's copy first. */
     suspend fun complete(path: String, text: String, offset: Int): List<CompletionItem> {
-        if (path !in documents) return emptyList()
+        if (!documents.containsKey(path)) return emptyList()
         change(path, text)
         val typed = text.getOrNull(offset - 1)
         val context = if (typed != null && typed in triggerCharacters) CompletionContext(2, typed.toString()) else CompletionContext(1)

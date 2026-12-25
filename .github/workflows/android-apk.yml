@@ -16,6 +16,20 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Run the unit tests
+        run: |
+          chmod +x gradlew
+          tools/ci/gradle.sh :shared:desktopTest
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -53,8 +67,8 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run the unit tests and build the debug APKs
-        run: tools/ci/gradle.sh :shared:desktopTest :androidApp:assembleDebug --continue
+      - name: Build the debug APKs
+        run: tools/ci/gradle.sh :androidApp:assembleDebug
 
       # The ABI splits config in androidApp/build.gradle.kts produces one APK per
       # architecture plus a universal one. Sort them into per-ABI names by matching

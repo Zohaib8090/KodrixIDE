@@ -3,7 +3,7 @@
 set -euo pipefail
 api=34; sdk="$ANDROID_HOME"; export PATH="$sdk/platform-tools:$PATH"
 manager=$(find "$sdk" -type f -name sdkmanager | sort -V | tail -n1); image="system-images;android-$api;google_apis;x86_64"
-mkdir -p work; cd work
+export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME" work; cd work
 ( yes | "$manager" --licenses >/dev/null || true; "$manager" --install "$image" emulator platform-tools >/dev/null
   echo no | "$(dirname "$manager")/avdmanager" create avd --force -n t -k "$image" -d pixel_6 >/dev/null
   c=$(find "$HOME" -path '*/t.avd/config.ini' 2>/dev/null | head -1 || true); echo "avd: $c"; printf 'disk.dataPartition.size=8G\nhw.ramSize=4096\n' >> "$c"

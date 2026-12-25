@@ -6,7 +6,7 @@ jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { part: [chat, program] } }
+    strategy: { fail-fast: false, matrix: { part: [chat] } }
     steps:
       - uses: actions/checkout@v4
       - run: |

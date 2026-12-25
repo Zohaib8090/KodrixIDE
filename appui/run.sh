@@ -42,7 +42,7 @@ tap 'https://example.com'; type_ 'http://localhost:9911/v1'; tap 'API key, if'; 
 tap 'Connect' -1; sleep 4; shot connected
 tap 'Back to the chat'; tap 'Ask, or say'; type_ 'what is a closure'; shot typing; tap 'Send'; sleep 4; shot question
 tap 'Ask, or say'; type_ 'build a small script'; tap 'Send'; sleep 4; shot asks-to-write
-tap 'Allow'; sleep 3; shot asks-to-run; tap 'Run' 1; sleep 6; shot asks-to-edit; tap 'Allow'; sleep 3; tap 'Run' 1; sleep 6; shot done
+tap 'Allow'; sleep 3; shot asks-to-run; tap 'Run' 2; sleep 6; shot asks-to-edit; tap 'Allow'; sleep 3; tap 'Run' 2; sleep 6; shot done
 tap 'Full screen'; sleep 1; shot full; tap 'Ask every time'; shot modes; tap 'Bypass permissions'; shot bypass-warning; tap 'Bypass' -1; sleep 1; shot bypass-on
 tap 'New chat'; sleep 1; shot new-chat; tap 'New chat'; sleep 1; shot chats; adb shell input keyevent 4
 echo "------ the file on the device"; adb shell run-as $P cat files/projects/demo/app.js

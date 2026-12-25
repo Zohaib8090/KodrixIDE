@@ -4,7 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -23,56 +23,24 @@ import com.kodrix.zohaib.model.TerminalInstance
 fun TerminalTabContent(viewModel: TerminalViewModel) {
     val instances by viewModel.instances.collectAsState()
     val activeIndex by viewModel.activeInstanceIndex.collectAsState()
-    val uiScale by viewModel.uiScale.collectAsState()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Tab Bar for Terminals
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height((35 * uiScale).dp)
-                .background(Color(0xFF161B22)),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(modifier = Modifier.weight(1f)) {
+        Row(Modifier.fillMaxWidth().height(40.dp).background(Palette.Background), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
                 instances.forEachIndexed { index, instance ->
-                    val isSelected = activeIndex == index
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 2.dp)
-                            .height((30 * uiScale).dp)
-                            .clickable { viewModel.switchTerminal(index) }
-                            .background(
-                                if (isSelected) Color(0xFF0D1117) else Color.Transparent,
-                                androidx.compose.foundation.shape.RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)
-                            )
-                            .padding(horizontal = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "sh ${instance.id}",
-                                color = if (isSelected) Color.White else Color.Gray,
-                                fontSize = (10 * uiScale).sp
-                            )
-                        }
+                    val selected = activeIndex == index
+                    Box(Modifier.height(40.dp).clickable { viewModel.switchTerminal(index) }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                        Text("sh ${instance.id}", color = if (selected) Palette.Text else Palette.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
                     }
                 }
             }
-            IconButton(onClick = { viewModel.copyTerminalLogs(activeIndex) }, modifier = Modifier.size((30 * uiScale).dp)) {
-                Icon(Icons.Default.ContentCopy, "Copy Logs", tint = Color.Gray, modifier = Modifier.size((14 * uiScale).dp))
-            }
-            if (instances.size > 1) {
-                IconButton(onClick = { viewModel.removeTerminal(activeIndex) }, modifier = Modifier.size((30 * uiScale).dp)) {
-                    Icon(Icons.Default.Delete, "Close Terminal", tint = Color.Gray, modifier = Modifier.size((16 * uiScale).dp))
-                }
-            }
-            IconButton(onClick = { viewModel.addNewTerminal() }, modifier = Modifier.size((30 * uiScale).dp)) {
-                Icon(Icons.Default.Add, "New Terminal", tint = Color.Gray, modifier = Modifier.size((16 * uiScale).dp))
-            }
+            PanelAction(Icons.Default.ContentCopy, "Copy output") { viewModel.copyTerminalLogs(activeIndex) }
+            if (instances.size > 1) PanelAction(Icons.Default.Delete, "Close terminal") { viewModel.removeTerminal(activeIndex) }
+            PanelAction(Icons.Default.Add, "New terminal") { viewModel.addNewTerminal() }
         }
         Box(modifier = Modifier.weight(1f)) {
-            TerminalComponent(viewModel, instances.getOrNull(activeIndex))
+            val instance = instances.getOrNull(activeIndex)
+            if (instance == null) EmptyNote("Starting the terminal...") else TerminalComponent(viewModel, instance)
         }
         TerminalExtraKeys(viewModel)
     }
@@ -87,8 +55,8 @@ fun TerminalExtraKeys(viewModel: TerminalViewModel) {
     val row1 = listOf("ESC", "/", "-", "HOME", "UP", "END", "PGUP")
     val row2 = listOf("TAB", "CTRL", "ALT", "LEFT", "DOWN", "RIGHT", "PGDN")
 
-    Column(modifier = Modifier.fillMaxWidth().background(Color.Black).padding(4.dp).imePadding()) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+    Column(modifier = Modifier.fillMaxWidth().background(Palette.Panel).padding(horizontal = 2.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             row1.forEach { key ->
                 TerminalKeyButton(
                     text = key,
@@ -98,8 +66,7 @@ fun TerminalExtraKeys(viewModel: TerminalViewModel) {
                 )
             }
         }
-        Spacer(Modifier.height(4.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             row2.forEach { key ->
                 val isActive = when (key) {
                     "CTRL" -> isCtrlActive
@@ -131,7 +98,7 @@ fun TerminalExtraKeys(viewModel: TerminalViewModel) {
 }
 
 @Composable
-fun TerminalKeyButton(
+private fun RowScope.TerminalKeyButton(
     text: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     isActive: Boolean = false,
@@ -140,8 +107,8 @@ fun TerminalKeyButton(
 ) {
     Box(
         modifier = Modifier
-            .width((48 * uiScale).dp)
-            .height((36 * uiScale).dp)
+            .weight(1f)
+            .height((38 * uiScale).dp)
             .clickable { onClick() }
             .background(if (isActive) Color(0xFF58A6FF).copy(alpha = 0.3f) else Color.Transparent),
         contentAlignment = Alignment.Center
@@ -150,15 +117,15 @@ fun TerminalKeyButton(
             Icon(
                 imageVector = icon,
                 contentDescription = text,
-                tint = if (isActive) Color(0xFF58A6FF) else Color.White,
+                tint = if (isActive) Color(0xFF58A6FF) else Color(0xFFC9D1D9),
                 modifier = Modifier.size((18 * uiScale).dp)
             )
         } else {
             Text(
                 text = text,
-                color = if (isActive) Color(0xFF58A6FF) else Color.White,
-                fontSize = (11 * uiScale).sp,
-                fontWeight = FontWeight.Medium,
+                color = if (isActive) Color(0xFF58A6FF) else Color(0xFFC9D1D9),
+                fontSize = 12.sp,
+                maxLines = 1,
                 fontFamily = FontFamily.Monospace
             )
         }
@@ -167,26 +134,11 @@ fun TerminalKeyButton(
 
 
 @Composable
-fun ProblemsView(viewModel: TerminalViewModel) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text("No problems have been detected in the workspace.", color = Color.Gray, fontSize = 13.sp)
-    }
-}
-
-@Composable
-fun OutputView(viewModel: TerminalViewModel) {
-    val status by viewModel.setupStatus.collectAsState()
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        Text("Tasks Output", color = Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text(status, color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
-    }
-}
-
-@Composable
 fun TerminalComponent(viewModel: TerminalViewModel, instance: TerminalInstance?) {
     if (instance == null) return
     val fontSize by viewModel.fontSize.collectAsState()
+    // The view wants pixels; the setting is a size people know from other apps.
+    val fontPixels = with(androidx.compose.ui.platform.LocalDensity.current) { fontSize.sp.toPx() }.toInt()
 
     androidx.compose.ui.viewinterop.AndroidView(
         factory = { context ->
@@ -223,7 +175,7 @@ fun TerminalComponent(viewModel: TerminalViewModel, instance: TerminalInstance?)
                 
                 isFocusable = true
                 isFocusableInTouchMode = true
-                setTextSize(fontSize)
+                setTextSize(fontPixels)
                 attachSession(instance.session)
                 
                 // Bind this view to this instance for redraw updates
@@ -238,7 +190,7 @@ fun TerminalComponent(viewModel: TerminalViewModel, instance: TerminalInstance?)
                 instance.boundView = view
                 view.attachSession(instance.session)
             }
-            view.setTextSize(fontSize)
+            view.setTextSize(fontPixels)
         },
         modifier = Modifier.fillMaxSize()
     )

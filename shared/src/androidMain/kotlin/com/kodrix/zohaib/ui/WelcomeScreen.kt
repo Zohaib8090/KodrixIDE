@@ -1,125 +1,54 @@
 package com.kodrix.zohaib.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material3.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** A language that works without installing anything from the Marketplace. */
-private data class BuiltInLanguage(val name: String, val runs: String, val editor: String)
-
+/** What works without installing anything from the Marketplace. */
 private val BUILT_IN = listOf(
-    BuiltInLanguage("JavaScript", "Runs on the built-in Node.js", "Autocomplete, errors, go-to-definition"),
-    BuiltInLanguage("TypeScript", "Runs on the built-in Node.js", "Autocomplete, errors, go-to-definition"),
-    BuiltInLanguage("HTML · CSS · JSON", "Live preview in the browser panel", "Autocomplete and validation"),
-    BuiltInLanguage("Shell (sh / bash)", "Runs in the built-in terminal", "Autocomplete and hover docs"),
-    BuiltInLanguage("Git", "Built into the terminal and Source Control", "—"),
+    "JavaScript, TypeScript" to "Run on the built-in Node.js",
+    "HTML, CSS, JSON" to "Preview in the built-in browser",
+    "Shell" to "Runs in the built-in terminal",
+    "Git" to "In the terminal and in Source Control",
 )
 
-/**
- * First-run screen. Nothing is downloaded from here: it says what already works and
- * where to add more (Marketplace → Runtimes, which is driven by the online registry,
- * so new languages appear there without an app update).
- */
+/** First-run screen: what already works, and where to add more. Nothing is downloaded from here. */
 @Composable
 fun WelcomeScreen(onOpenRuntimes: () -> Unit, onFinished: () -> Unit) {
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Card(
-            modifier = Modifier.widthIn(max = 560.dp).padding(16.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xFF161B22)),
-            border = BorderStroke(1.dp, Color(0xFF30363D)),
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
-            ) {
-                Text(
-                    "Welcome to Kodrix",
-                    color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "These work right away, with no downloads:",
-                    color = Color(0xFF8B949E), fontSize = 14.sp, textAlign = TextAlign.Center,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                )
-                Spacer(Modifier.height(16.dp))
-
-                BUILT_IN.forEach { lang ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-                        Icon(
-                            Icons.Default.CheckCircle, contentDescription = null,
-                            tint = Color(0xFF3FB950), modifier = Modifier.size(18.dp).padding(top = 2.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(lang.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            Text(lang.runs, color = Color(0xFF8B949E), fontSize = 12.sp)
-                            if (lang.editor != "—") {
-                                Text("Editor: ${lang.editor}", color = Color(0xFF8B949E), fontSize = 12.sp)
-                            }
-                        }
-                    }
+    Box(Modifier.fillMaxSize().background(Palette.Background).systemBarsPadding(), contentAlignment = Alignment.Center) {
+        Column(Modifier.widthIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(24.dp)) {
+            Text("Kodrix", color = Palette.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+            Spacer(Modifier.height(6.dp))
+            Text("These work right away:", color = Palette.Muted, fontSize = 15.sp)
+            Spacer(Modifier.height(16.dp))
+            BUILT_IN.forEach { (name, how) ->
+                HorizontalDivider(color = Palette.Line)
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
+                    Text(name, color = Palette.Text, fontSize = 15.sp, fontFamily = FontFamily.Monospace)
+                    Text(how, color = Palette.Muted, fontSize = 13.sp)
                 }
-
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "The editor support (language servers) is set up automatically the first time you open one of these files. That step needs internet once.",
-                    color = Color(0xFF8B949E), fontSize = 12.sp, lineHeight = 17.sp,
-                )
-
-                Spacer(Modifier.height(20.dp))
-                HorizontalDivider(color = Color(0xFF30363D))
-                Spacer(Modifier.height(16.dp))
-
-                Text("Need another language?", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Python, C/C++, Rust, Go, PHP, Lua, Zig and more are one tap away in Marketplace → Runtimes. " +
-                        "Each one installs with its language server, so autocomplete works too. " +
-                        "New languages and updates show up there without updating the app.",
-                    color = Color(0xFF8B949E), fontSize = 13.sp, lineHeight = 19.sp,
-                )
-
-                Spacer(Modifier.height(24.dp))
-                Button(
-                    onClick = onOpenRuntimes,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6FEB), contentColor = Color.White),
-                    shape = RoundedCornerShape(8.dp),
-                ) {
-                    Icon(Icons.Default.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Browse runtimes", fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onFinished,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF58A6FF)),
-                    border = BorderStroke(1.dp, Color(0xFF30363D)),
-                    shape = RoundedCornerShape(8.dp),
-                ) {
-                    Text("Start coding")
-                }
+            }
+            HorizontalDivider(color = Palette.Line)
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Autocomplete for these languages is set up the first time you open such a file, which needs internet once. " +
+                    "Python, C, C++, Rust, Go, PHP, Lua, Zig and others install from the Marketplace.",
+                color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp
+            )
+            Spacer(Modifier.height(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryButton("Start coding", onClick = onFinished)
+                PlainButton("Add a language", onClick = onOpenRuntimes)
             }
         }
     }

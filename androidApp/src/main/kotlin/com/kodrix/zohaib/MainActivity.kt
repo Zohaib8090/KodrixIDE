@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
                     ghDeviceCode?.let { code ->
                         android.widget.Toast.makeText(
                             this@MainActivity,
-                            "GitHub Code Copied: $code. Opening browser...",
+                            "Code $code copied. Paste it on GitHub.",
                             android.widget.Toast.LENGTH_LONG
                         ).show()
                         viewModel.handleGhDeviceCode(code)
@@ -79,29 +79,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        handleIntent(intent)
     }
 
-    override fun onNewIntent(intent: android.content.Intent?) {
-        super.onNewIntent(intent)
-        handleIntent(intent)
-    }
-
-    private fun handleIntent(intent: android.content.Intent?) {
-        intent?.data?.let { uri ->
-            if (uri.scheme == "kodrix" && uri.host == "github-auth") {
-                val code = uri.getQueryParameter("code")
-                val state = uri.getQueryParameter("state")
-                if (code != null && state != null && ::viewModel.isInitialized) {
-                    if (viewModel.verifyAuthState(state)) {
-                        android.widget.Toast.makeText(this, "Auth code captured!", android.widget.Toast.LENGTH_SHORT).show()
-                        viewModel.handleGithubCallback(code)
-                    } else {
-                        android.widget.Toast.makeText(this, "Security Error: Invalid OAuth State", android.widget.Toast.LENGTH_LONG).show()
-                    }
-                }
-            }
-        }
+    override fun onStop() {
+        super.onStop()
+        viewModel.keepOpenFiles()
     }
 }
 

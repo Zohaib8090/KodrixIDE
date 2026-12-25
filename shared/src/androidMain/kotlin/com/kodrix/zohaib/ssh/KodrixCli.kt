@@ -94,7 +94,7 @@ class KodrixCli(
     }
 
     private fun report(out: PrintStream, tool: String, version: String): Int {
-        val state = binaries.installStates.value[version]
+        val state = binaries.installStates.value[BinaryManager.installKey(tool, version)]
         if (state?.error != null) return fail(out, "Failed: ${state.error}")
         out.println("$tool $version: ${state?.stage ?: "done"}")
         return 0

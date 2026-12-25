@@ -184,6 +184,9 @@ class BinaryManager(private val context: Context) {
         }
 
         /** Termux versions can carry an epoch ("3:1.27.1"); ':' would break PATH. */
+        /** Names one version of one tool in [installStates], [downloadProgress] and [installErrors]. */
+        fun installKey(tool: String, version: String) = "${tool}_$version"
+
         fun versionKey(raw: String) = raw.replace(Regex("[^A-Za-z0-9._+-]"), "_")
         fun displayVersion(raw: String) = raw.substringAfter(':')
     }
@@ -972,11 +975,11 @@ class BinaryManager(private val context: Context) {
         }
     }
 
-    private fun errorKey(tool: String, version: String) = "${tool}_$version"
+    private fun errorKey(tool: String, version: String) = installKey(tool, version)
 
     private fun setProgress(tool: String, version: String, stage: String, progress: Float) {
-        _installStates.value = _installStates.value + (version to InstallState(version, stage, progress))
-        _downloadProgress.value = _downloadProgress.value + (version to progress)
+        _installStates.value = _installStates.value + (errorKey(tool, version) to InstallState(version, stage, progress))
+        _downloadProgress.value = _downloadProgress.value + (errorKey(tool, version) to progress)
         showProgressNotification(tool, version, stage, progress)
     }
 
@@ -1026,7 +1029,7 @@ class BinaryManager(private val context: Context) {
             finalDir.deleteRecursively()
             finalDir.parentFile?.takeIf { it.list().isNullOrEmpty() }?.delete()
         } finally {
-            _downloadProgress.value = _downloadProgress.value - version
+            _downloadProgress.value = _downloadProgress.value - errorKey(tool, version)
         }
     }
 
@@ -1132,18 +1135,18 @@ class BinaryManager(private val context: Context) {
             ).writeTo(installDir)
             cancelProgressNotification()
             showCompletionNotification(tool, version, true)
-            _installStates.value = _installStates.value + (version to InstallState(version, "completed", 1f))
+            _installStates.value = _installStates.value + (errorKey(tool, version) to InstallState(version, "completed", 1f))
             rebuildWrappers()
             syncVersions()
         } catch (e: Exception) {
             Log.e(TAG, "[$tool $version] Adding the language server failed", e)
             val msg = "Couldn't add autocomplete: " + (e.message ?: e.javaClass.simpleName)
-            _installStates.value = _installStates.value + (version to InstallState(version, "failed", 0f, msg))
+            _installStates.value = _installStates.value + (errorKey(tool, version) to InstallState(version, "failed", 0f, msg))
             _installErrors.value = _installErrors.value + (errorKey(tool, version) to msg)
             cancelProgressNotification()
             showCompletionNotification(tool, version, false, msg)
         } finally {
-            _downloadProgress.value = _downloadProgress.value - version
+            _downloadProgress.value = _downloadProgress.value - errorKey(tool, version)
         }
     }
 
@@ -1202,7 +1205,7 @@ class BinaryManager(private val context: Context) {
     private suspend fun finishInstall(tool: String, version: String) {
         cancelProgressNotification()
         showCompletionNotification(tool, version, true)
-        _installStates.value = _installStates.value + (version to InstallState(version, "completed", 1f))
+        _installStates.value = _installStates.value + (errorKey(tool, version) to InstallState(version, "completed", 1f))
         prefs.edit().putString("active_$tool", version).apply()
         // Installing something is a clear sign it's wanted again.
         if (isPaused(tool)) {
@@ -1217,7 +1220,7 @@ class BinaryManager(private val context: Context) {
     private fun failInstall(tool: String, version: String, e: Exception) {
         Log.e(TAG, "[$tool $version] Install failed", e)
         val msg = e.message ?: e.javaClass.simpleName
-        _installStates.value = _installStates.value + (version to InstallState(version, "failed", 0f, msg))
+        _installStates.value = _installStates.value + (errorKey(tool, version) to InstallState(version, "failed", 0f, msg))
         _installErrors.value = _installErrors.value + (errorKey(tool, version) to msg)
         _availableVersions.value = _availableVersions.value.map {
             if (it.tool == tool && it.version == version) it.copy(isInstalled = false) else it
@@ -1329,7 +1332,7 @@ class BinaryManager(private val context: Context) {
                 if (it.tool == tool && it.version == version) it.copy(isInstalled = true) else it
             }
 
-            _installStates.value = _installStates.value + (version to InstallState(version, "completed", 1f))
+            _installStates.value = _installStates.value + (errorKey(tool, version) to InstallState(version, "completed", 1f))
             cancelProgressNotification()
             showCompletionNotification(tool, version, true)
 
@@ -1344,7 +1347,7 @@ class BinaryManager(private val context: Context) {
             zipFile.takeIf { it.exists() }?.delete()
             toolDir.deleteRecursively()
         } finally {
-            _downloadProgress.value = _downloadProgress.value - version
+            _downloadProgress.value = _downloadProgress.value - errorKey(tool, version)
         }
     }
 

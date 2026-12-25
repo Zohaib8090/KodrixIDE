@@ -3,33 +3,6 @@ package com.kodrix.zohaib.lsp
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
-// Basic JSON-RPC 2.0 structures
-data class JsonRpcRequest<T>(
-    val jsonrpc: String = "2.0",
-    val id: Int,
-    val method: String,
-    val params: T
-)
-
-data class JsonRpcNotification<T>(
-    val jsonrpc: String = "2.0",
-    val method: String,
-    val params: T
-)
-
-data class JsonRpcResponse<T>(
-    val jsonrpc: String = "2.0",
-    val id: Int,
-    val result: T?,
-    val error: JsonRpcError? = null
-)
-
-data class JsonRpcError(
-    val code: Int,
-    val message: String,
-    val data: Any? = null
-)
-
 // Initialize
 @Serializable
 data class InitializeParams(
@@ -109,6 +82,12 @@ data class VersionedTextDocumentIdentifier(
 @Serializable
 data class TextDocumentContentChangeEvent(
     val text: String
+)
+
+/** Also used for didSave, which carries the same thing. */
+@Serializable
+data class DidCloseTextDocumentParams(
+    val textDocument: TextDocumentIdentifier
 )
 
 // Diagnostics

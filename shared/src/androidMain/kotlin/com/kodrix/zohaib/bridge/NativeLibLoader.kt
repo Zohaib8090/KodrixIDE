@@ -24,12 +24,11 @@ object NativeLibLoader {
             val stampFile = File(libDir, ".copy_stamp")
             if (stampFile.exists() && stampFile.readText() == versionStamp) {
                 // Already copied for this version, skip expensive I/O
-                logFile.appendText("Libs already copied for $versionStamp, skipping\\n")
+                logFile.appendText("Libs already copied for $versionStamp, skipping\n")
             } else {
-                // Clean up any old mismatched libraries from previous installations
-                File(libDir, "libcrypto.so").delete()
-                File(libDir, "libssl.so").delete()
-                File(libDir, "libz.so").delete()
+                // Start clean after an update: the old copies are read-only, so they can't be
+                // overwritten, and libraries the new version no longer has must not be loaded.
+                libDir.listFiles()?.forEach { it.delete() }
 
                 val nativeLibDir = context.applicationInfo.nativeLibraryDir
                 logFile.appendText("Processing all libs in $nativeLibDir...\n")

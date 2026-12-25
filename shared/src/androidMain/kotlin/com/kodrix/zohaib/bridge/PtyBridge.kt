@@ -17,7 +17,8 @@ class PtyBridge {
     fun getFd(): Int = masterFd
 
     companion object {
-        // NativeLibLoader.init() is called in MainActivity.onCreate
+        /** The commit name until someone signs in or sets their own. */
+        const val DEFAULT_GIT_NAME = "Kodrix Developer"
     }
 
     external fun createPty(shell: String, binPath: String, libPath: String, homePath: String, rows: Int, cols: Int): Int
@@ -132,6 +133,58 @@ class PtyBridge {
         }
     }
 
+    /**
+     * git, gh and other bundled tools don't know where Android keeps its certificates, so they
+     * get them as one file. Written again after a system or app update.
+     */
+    private fun writeCertificates(target: java.io.File) {
+        val source = listOf("/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts")
+            .map { java.io.File(it) }.firstOrNull { !it.listFiles().isNullOrEmpty() } ?: return
+        if (target.length() > 0 && target.lastModified() >= source.lastModified()) return
+        try {
+            val part = java.io.File(target.path + ".new")
+            part.outputStream().use { out ->
+                source.listFiles().orEmpty().filter { it.isFile }.sorted().forEach { file ->
+                    file.inputStream().use { it.copyTo(out) }
+                    out.write('\n'.code)
+                }
+            }
+            part.renameTo(target)
+        } catch (e: java.io.IOException) {
+            Log.e("PtyBridge", "Failed to collect the certificates", e)
+        }
+    }
+
+    /**
+     * What Kodrix needs from git goes in its own file, rewritten on every start. The person's
+     * own `gitconfig` only includes it, so what they set with `git config --global` stays.
+     */
+    private fun writeGitConfig(etc: java.io.File, usrBinDir: String) {
+        java.io.File(etc, "kodrix.gitconfig").writeText(
+            """
+            [core]
+            	fileMode = false
+            	autocrlf = false
+            	attributesFile = ${etc.path}/gitattributes
+            [safe]
+            	directory = *
+            [credential]
+            	helper =
+            	helper = "!sh $usrBinDir/git-credential-kodrix"
+            [url "https://github.com/"]
+            	insteadOf = git@github.com:
+            """.trimIndent() + "\n"
+        )
+        val config = java.io.File(etc, "gitconfig")
+        val old = if (config.exists()) config.readText() else ""
+        if (old.contains("kodrix.gitconfig")) return
+        // Files from older versions hold only generated settings and the name for commits.
+        fun value(key: String) = Regex("(?m)^\\s*$key\\s*=\\s*(.+)$").findAll(old).lastOrNull()?.groupValues?.get(1)?.trim()
+        val name = value("name") ?: DEFAULT_GIT_NAME
+        val email = value("email") ?: "developer@kodrix.local"
+        config.writeText("[include]\n\tpath = kodrix.gitconfig\n[user]\n\tname = $name\n\temail = $email\n")
+    }
+
     private fun extractTunnelScript(context: android.content.Context) {
         val outFile = java.io.File(context.filesDir, "tunnel.js")
         try {
@@ -192,15 +245,8 @@ class PtyBridge {
         java.io.File(tmpDir).mkdirs()
         java.io.File(cacheDir).mkdirs()
 
-        // Extract a dummy/system cert if needed
-        val certFile = java.io.File(usrEtcDir, "cacert.pem")
-        if (!certFile.exists()) {
-            try {
-                // Try to copy from system or just create an empty one to avoid ENOENT
-                java.io.FileOutputStream(certFile).use { it.write("".toByteArray()) }
-            } catch (e: Exception) {}
-        }
-        
+        writeCertificates(java.io.File(usrEtcDir, "cacert.pem"))
+
         // Setup binary symlinks
         // Default links to the built-in git/node. Direct syscalls instead of spawning
         // `ln -sf` four times (each spawn is slow). A regular file here is a wrapper for
@@ -232,11 +278,7 @@ class PtyBridge {
             val resolvConf = java.io.File(usrEtcDir, "resolv.conf")
             java.io.FileOutputStream(resolvConf).use { it.write("nameserver 8.8.8.8\nnameserver 8.8.4.4\nnameserver 1.1.1.1\n".toByteArray()) }
 
-            val gitConfig = java.io.File(usrEtcDir, "gitconfig")
-            // Always rewrite so new config keys are applied to existing installs
-            java.io.FileOutputStream(gitConfig).use {
-                it.write("[user]\n\tname = Kodrix Developer\n\temail = developer@kodrix.local\n[core]\n\tfileMode = false\n\tautocrlf = false\n\tattributesFile = $usrEtcDir/gitattributes\n[safe]\n\tdirectory = *\n[credential]\n\thelper =\n".toByteArray())
-            }
+            writeGitConfig(java.io.File(usrEtcDir), usrBinDir)
             // Create empty gitattributes so Git never falls back to the Termux system path
             val gitAttributes = java.io.File(usrEtcDir, "gitattributes")
             if (!gitAttributes.exists()) gitAttributes.createNewFile()
@@ -247,7 +289,6 @@ class PtyBridge {
             val dnsOverride = java.io.File(usrEtcDir, "dns-override.js")
             val dnsContent = """
                 const dns = require('dns');
-                const net = require('net');
                 const fs = require('fs');
                 const path = require('path');
 
@@ -260,71 +301,52 @@ class PtyBridge {
                         writable: false
                     });
                 }
-                const { Resolver } = dns;
-                const promises = dns.promises;
-                const resolver = new Resolver();
-                resolver.setServers(['8.8.8.8', '8.8.4.4', '1.1.1.1']);
 
-                // --- DNS Patching ---
-                const origLookup = dns.lookup;
-                dns.lookup = function(hostname, options, callback) {
-                  if (typeof options === 'function') { callback = options; options = {}; }
-                  if (typeof options === 'number') { options = { family: options }; }
-                  const family = (options && options.family) || 0;
-                  const all = (options && options.all) || false;
-                  
-                  if (!hostname || hostname === 'localhost') {
-                    const res = all ? [{address: '127.0.0.1', family: 4}] : '127.0.0.1';
-                    return process.nextTick(() => callback(null, res, 4));
+                // Some Android networks give Node no usable DNS server. Names are looked up the normal way
+                // first, and through public DNS servers only when that fails.
+                (function () {
+                  const systemLookup = dns.lookup;
+                  let resolver;
+
+                  function publicLookup(hostname, options, callback, systemError) {
+                    if (!resolver) {
+                      resolver = new dns.Resolver();
+                      resolver.setServers(['1.1.1.1', '8.8.8.8']);
+                    }
+                    const wanted = options.family === 6 || options.family === 'IPv6' ? [6] : options.family === 4 || options.family === 'IPv4' ? [4] : [4, 6];
+                    const next = () => {
+                      const family = wanted.shift();
+                      if (!family) return callback(systemError);
+                      resolver['resolve' + family](hostname, (error, addresses) => {
+                        if (error || !addresses.length) return next();
+                        if (options.all) callback(null, addresses.map(address => ({ address, family })));
+                        else callback(null, addresses[0], family);
+                      });
+                    };
+                    next();
                   }
-                  
-                  if (net.isIP(hostname)) {
-                    const ipFamily = net.isIPv4(hostname) ? 4 : 6;
-                    const res = all ? [{address: hostname, family: ipFamily}] : hostname;
-                    return process.nextTick(() => callback(null, res, ipFamily));
-                  }
-                  
-                  const resolveMethod = (family === 6) ? 'resolve6' : 'resolve4';
-                  resolver[resolveMethod](hostname, (err, addresses) => {
-                    if (err || !addresses || addresses.length === 0) {
-                      if (family === 0 && resolveMethod === 'resolve4') {
-                        return resolver.resolve6(hostname, (err6, addresses6) => {
-                          if (err6) return origLookup(hostname, options, callback);
-                          finish(addresses6, 6);
-                        });
+
+                  dns.lookup = function lookup(hostname, options, callback) {
+                    if (typeof options === 'function') { callback = options; options = {}; }
+                    if (typeof options === 'number') options = { family: options };
+                    options = options || {};
+                    return systemLookup.call(dns, hostname, options, (error, address, family) => {
+                      if (error && (error.code === 'EAI_AGAIN' || error.code === 'ENOTFOUND' || error.code === 'ECONNREFUSED')) {
+                        return publicLookup(hostname, options, callback, error);
                       }
-                      return origLookup(hostname, options, callback);
-                    }
-                    finish(addresses, family === 6 ? 6 : 4);
-                  });
-                  
-                  function finish(addresses, detectedFamily) {
-                    if (all) {
-                      const res = addresses.map(a => ({address: a, family: detectedFamily}));
-                      return callback(null, res);
-                    }
-                    callback(null, addresses[0], detectedFamily);
-                  }
-                };
-                
-                if (promises && promises.lookup) {
-                  promises.lookup = function(hostname, options) {
+                      callback(error, address, family);
+                    });
+                  };
+
+                  dns.promises.lookup = function lookup(hostname, options) {
                     return new Promise((resolve, reject) => {
-                      dns.lookup(hostname, options, (err, address, family) => {
-                        if (err) return reject(err);
-                        if (options && options.all) resolve(address);
-                        else resolve({ address, family });
+                      dns.lookup(hostname, options || {}, (error, address, family) => {
+                        if (error) reject(error);
+                        else resolve(options && options.all ? address : { address, family });
                       });
                     });
                   };
-                }
-                
-                dns.resolve4 = (hostname, callback) => resolver.resolve4(hostname, callback);
-                dns.resolve6 = (hostname, callback) => resolver.resolve6(hostname, callback);
-                if (promises) {
-                  promises.resolve4 = (hostname) => new Promise((resolve, reject) => resolver.resolve4(hostname, (err, addr) => err ? reject(err) : resolve(addr)));
-                  promises.resolve6 = (hostname) => new Promise((resolve, reject) => resolver.resolve6(hostname, (err, addr) => err ? reject(err) : resolve(addr)));
-                }
+                })();
 
                 // --- FS EACCES Fix for Watchpack/Android ---
                 const APP_HOME = process.env.HOME || '';
@@ -657,7 +679,7 @@ class PtyBridge {
 
             export OPENSSL_CONF="/dev/null"
             export RESOLV_CONF="$usrEtcDir/resolv.conf"
-            export GIT_SSL_NO_VERIFY=true
+            export GIT_SSL_CAINFO="$usrEtcDir/cacert.pem"
             export WATCHPACK_POLLING=true
             export CHOKIDAR_USEPOLLING=1
             export WATCHPACK_POLLING_INTERVAL=100
@@ -692,20 +714,30 @@ class PtyBridge {
             WRAPPER
             chmod 755 "$usrBinDir/gh"
             
+            # npm runs scripts with "sh -c". Android has no /usr/bin/env, so commands that npm
+            # installed (vite, tsc, next...) can't start by themselves: run those with node, and
+            # leave everything else about the line, quotes and && included, to the shell.
             cat << 'EOF' > "$usrBinDir/sh"
             #!/system/bin/sh
-            if [ "$1" = "-c" ]; then
-                target_cmd=$(echo "${'$'}2" | awk '{print ${'$'}1}')
-                full_path=$(PATH="$usrBinDir:${'$'}PATH" command -v "${'$'}target_cmd")
-                if [ -n "${'$'}full_path" ] && [ -f "${'$'}full_path" ]; then
-                    first_line=$(head -n 1 "${'$'}full_path")
-                    if echo "${'$'}first_line" | grep -qE "env node|bin/node"; then
-                        shift 2
-                        remaining_args=$(echo "${'$'}2" | cut -d' ' -f2-)
-                        [ "${'$'}remaining_args" = "${'$'}target_cmd" ] && remaining_args=""
-                        exec "$usrBinDir/node" "${'$'}full_path" ${'$'}remaining_args
-                    fi
-                fi
+            if [ "${'$'}1" = "-c" ] && [ ${'$'}# -ge 2 ]; then
+                _line="${'$'}2"
+                shift 2
+                [ ${'$'}# -gt 0 ] && shift
+                _rest="${'$'}PATH:"
+                while [ -n "${'$'}_rest" ]; do
+                    _dir="${'$'}{_rest%%:*}"
+                    _rest="${'$'}{_rest#*:}"
+                    case "${'$'}_dir" in */node_modules/.bin) ;; *) continue ;; esac
+                    for _file in "${'$'}_dir"/*; do
+                        _name="${'$'}{_file##*/}"
+                        case "${'$'}_line" in *"${'$'}_name"*) ;; *) continue ;; esac
+                        alias "${'$'}_name" > /dev/null 2>&1 && continue
+                        IFS= read -r _first < "${'$'}_file" 2>/dev/null
+                        case "${'$'}_first" in "#!"*node*) alias "${'$'}_name=\"$usrBinDir/node\" \"${'$'}_file\"" ;; esac
+                    done
+                done
+                eval "${'$'}_line"
+                exit ${'$'}?
             fi
             exec /system/bin/sh "${'$'}@"
             EOF
@@ -747,22 +779,6 @@ class PtyBridge {
             fi
             EOF
             chmod 755 "$usrBinDir/git-credential-kodrix"
-
-            # Force Git to use HTTPS instead of SSH
-            git config --global url."https://github.com/".insteadOf "git@github.com:"
-            git config --global url."https://".insteadOf "ssh://"
-            git config --global core.autocrlf false
-            git config --global core.attributesFile "$usrEtcDir/gitattributes"
-            # Use dynamic credential helper via shell to bypass Android W^X restrictions securely
-            git config --global credential.helper "!sh $usrBinDir/git-credential-kodrix"
-            touch "$usrEtcDir/gitattributes"
-            [ -z "$(git config --global user.name)" ] && git config --global user.name "Kodrix Developer"
-            [ -z "$(git config --global user.email)" ] && git config --global user.email "developer@kodrix.local"
-
-            # Generate CA bundle from Android system certs (fixes TLS for gh and other tools)
-            if [ ! -s "$usrEtcDir/cacert.pem" ]; then
-                cat /system/etc/security/cacerts/*.0 >> "$usrEtcDir/cacert.pem" 2>/dev/null || true
-            fi
 
             # Note: We no longer write credentials to .netrc or hosts.yml for security reasons.
             # The GitHub token is passed via environment variables (KODRIX_GH_TOKEN) 

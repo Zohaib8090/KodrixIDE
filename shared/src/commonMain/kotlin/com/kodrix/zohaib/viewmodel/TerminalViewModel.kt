@@ -1,13 +1,5 @@
 package com.kodrix.zohaib.viewmodel
 
-data class IDEProblem(
-    val filePath: String,
-    val line: Int,
-    val column: Int,
-    val message: String,
-    val severity: String
-)
-
 data class GitCommit(
     val hash: String,
     val message: String,
@@ -38,6 +30,7 @@ data class ChatSession(
     val timestamp: Long = 0L
 )
 
+/** Panels of the shared (desktop) shell. */
 enum class SidebarMode {
     PROJECTS, EXPLORER, GIT, SEARCH, EXTENSIONS, MARKETPLACE, AI, DEBUG, BROWSER, SETTINGS, TERMINAL
 }

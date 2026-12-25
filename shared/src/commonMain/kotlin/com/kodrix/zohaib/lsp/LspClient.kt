@@ -17,13 +17,12 @@ class LspClient(
     private val command: List<String>,
     private val workingDir: String,
     private val env: Map<String, String> = emptyMap()
-) {
+) : LspConnection {
     private var process: Process? = null
     private var stdin: OutputStream? = null
     private var stdout: BufferedInputStream? = null
 
-    @PublishedApi
-    internal val json = Json {
+    private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
         encodeDefaults = true  // capabilities are all defaults; they must reach the server
@@ -33,9 +32,12 @@ class LspClient(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     var onDiagnosticsReceived: ((PublishDiagnosticsParams) -> Unit)? = null
+    /** The server ended by itself, for example because it crashed. */
+    var onExit: (() -> Unit)? = null
     private val pendingRequests = ConcurrentHashMap<Int, CompletableDeferred<JsonObject>>()
 
-    fun start() {
+    /** False when the program could not be started at all. */
+    fun start(): Boolean {
         val pb = ProcessBuilder(command)
         pb.directory(java.io.File(workingDir))
         pb.environment().putAll(env)
@@ -48,8 +50,10 @@ class LspClient(
             logInfo("LspClient", "LSP Process started: ${command.joinToString(" ")}")
             startListening()
             startErrorListening()
+            return true
         } catch (e: Exception) {
             logError("LspClient", "Failed to start LSP process", e)
+            return false
         }
     }
 
@@ -109,8 +113,9 @@ class LspClient(
                     }
                 }
             } catch (e: Exception) {
-                logError("LspClient", "Error listening to LSP", e)
+                if (isActive) logError("LspClient", "Error listening to LSP", e)
             }
+            if (isActive) onExit?.invoke()
         }
     }
 
@@ -184,14 +189,7 @@ class LspClient(
         }
     }
 
-    suspend inline fun <reified T> request(method: String, params: T): JsonObject? =
-        sendRequest(method, json.encodeToJsonElement(params))
-
-    inline fun <reified T> notify(method: String, params: T) =
-        sendNotification(method, json.encodeToJsonElement(params))
-
-    @PublishedApi
-    internal suspend fun sendRequest(method: String, params: JsonElement): JsonObject? {
+    override suspend fun sendRequest(method: String, params: JsonElement): JsonObject? {
         val id = messageId.getAndIncrement()
         val req = buildJsonObject {
             put("jsonrpc", "2.0")
@@ -207,8 +205,7 @@ class LspClient(
         return withTimeoutOrNull(timeoutMs) { deferred.await() }.also { pendingRequests.remove(id) }
     }
 
-    @PublishedApi
-    internal fun sendNotification(method: String, params: JsonElement) {
+    override fun sendNotification(method: String, params: JsonElement) {
         val notif = buildJsonObject {
             put("jsonrpc", "2.0")
             put("method", method)
@@ -217,8 +214,10 @@ class LspClient(
         sendRaw(notif)
     }
 
-    fun stop() {
+    override fun stop() {
         scope.cancel()
+        pendingRequests.values.forEach { it.cancel() }
+        pendingRequests.clear()
         process?.destroy()
     }
 }

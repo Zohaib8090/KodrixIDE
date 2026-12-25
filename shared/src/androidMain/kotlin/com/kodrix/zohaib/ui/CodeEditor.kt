@@ -1,330 +1,306 @@
 package com.kodrix.zohaib.ui
 
-import androidx.compose.foundation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kodrix.zohaib.lsp.CompletionItem
+import com.kodrix.zohaib.lsp.Diagnostic
+import com.kodrix.zohaib.lsp.LanguageServers
 import com.kodrix.zohaib.viewmodel.TerminalViewModel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun CodeEditor(viewModel: TerminalViewModel, viewportId: Int = 0) {
     val openTabs by viewModel.openTabs.collectAsState()
     val activeTabIndices by viewModel.activeTabIndices.collectAsState()
-    val activeTabIndex = activeTabIndices[viewportId] ?: -1
-    val editorFontSize by viewModel.editorFontSize.collectAsState()
-    val uiScale by viewModel.uiScale.collectAsState()
     val focusedViewportId by viewModel.focusedViewportId.collectAsState()
-    val isFocused = focusedViewportId == viewportId
-    val diagnostics by viewModel.lspDiagnostics.collectAsState()
-    val completionItems by viewModel.completionItems.collectAsState()
+    val allDiagnostics by viewModel.languageServers.diagnostics.collectAsState()
+    val index = activeTabIndices[viewportId] ?: -1
+    val tab = openTabs.getOrNull(index)
+    val split = activeTabIndices.size > 1
 
-    if (activeTabIndex == -1 || openTabs.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117)), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Code, null, tint = Color.DarkGray, modifier = Modifier.size((48 * uiScale).dp))
-                Spacer(Modifier.height(16.dp))
-                Text("Select a file to edit", color = Color.Gray, fontSize = (14 * uiScale).sp, fontFamily = FontFamily.Monospace)
-                Spacer(Modifier.height(8.dp))
-                Button(
-                    onClick = { viewModel.setSidebarMode(TerminalViewModel.SidebarMode.EXPLORER) },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF21262D))
-                ) {
-                    Text("Open Explorer", color = Color.White)
-                }
-            }
-        }
+    if (tab == null) {
+        NoFileOpen(viewModel, viewportId, split)
         return
     }
+    val diagnostics = allDiagnostics[tab.file.absolutePath].orEmpty()
+    var editorFocused by remember { mutableStateOf(false) }
 
-    val activeTab = openTabs.getOrNull(activeTabIndex) ?: return
-    val errors = diagnostics.filter { (it.severity ?: 1) == 1 }
-    val warnings = diagnostics.filter { (it.severity ?: 1) == 2 }
-
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117))
-        .clickable(
-            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-            indication = null
-        ) { viewModel.updateFocusedViewport(viewportId) }
-        .border(1.dp, if (isFocused) Color(0xFF58A6FF) else Color.Transparent)
+    Column(
+        Modifier.fillMaxSize().background(Palette.Background)
+            // Only worth marking when there is another half to confuse it with.
+            .then(if (split && focusedViewportId == viewportId) Modifier.border(1.dp, Palette.Accent) else Modifier)
     ) {
-        // Tab Bar
-        Row(
-            modifier = Modifier.fillMaxWidth().height((35 * uiScale).dp)
-                .background(Color(0xFF161B22)).horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.Bottom
-        ) {
-            openTabs.forEachIndexed { index, tab ->
-                val isActive = index == activeTabIndex
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .widthIn(min = (100 * uiScale).dp, max = (200 * uiScale).dp)
-                        .background(if (isActive) Color(0xFF0D1117) else Color(0xFF161B22))
-                        .clickable { viewModel.switchTab(viewportId, index) }
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = tab.file.name,
-                            color = if (isActive) Color.White else Color.Gray,
-                            fontSize = (11 * uiScale).sp,
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (tab.isModified) {
-                            Box(Modifier.size(8.dp).background(Color(0xFF58A6FF), shape = androidx.compose.foundation.shape.CircleShape))
-                        }
-                        IconButton(onClick = { viewModel.closeTab(index) }, modifier = Modifier.size((16 * uiScale).dp)) {
-                            Icon(Icons.Default.Close, null, tint = Color.Gray, modifier = Modifier.size((10 * uiScale).dp))
-                        }
-                    }
-                    if (isActive) {
-                        Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFFF78166)).align(Alignment.TopCenter))
-                    }
-                }
-                VerticalDivider(modifier = Modifier.fillMaxHeight().width(1.dp), color = Color(0xFF30363D))
+        TabStrip(viewModel, viewportId, index)
+        EditorToolbar(viewModel, viewportId, tab, diagnostics, split)
+        HorizontalDivider(color = Palette.Line)
+        // Each file keeps its own scroll position while it is open.
+        key(tab.file.absolutePath) {
+            EditorText(viewModel, viewportId, tab, diagnostics, Modifier.weight(1f)) {
+                editorFocused = it
+                if (it) viewModel.updateFocusedViewport(viewportId)
             }
         }
-
-        // Toolbar with LSP badges
-        Row(
-            modifier = Modifier.fillMaxWidth().height((28 * uiScale).dp)
-                .background(Color(0xFF0D1117)).padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                activeTab.file.path.substringAfter("projects/"),
-                color = Color(0xFF8B949E),
-                fontSize = (9 * uiScale).sp,
-                fontFamily = FontFamily.Monospace
-            )
-            Spacer(Modifier.weight(1f))
-
-            // Error badge
-            if (errors.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
-                    Icon(Icons.Default.Error, null, tint = Color(0xFFF85149), modifier = Modifier.size((12 * uiScale).dp))
-                    Spacer(Modifier.width(2.dp))
-                    Text("${errors.size}", color = Color(0xFFF85149), fontSize = (10 * uiScale).sp, fontFamily = FontFamily.Monospace)
-                }
-            }
-            // Warning badge
-            if (warnings.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
-                    Icon(Icons.Default.Warning, null, tint = Color(0xFFD29922), modifier = Modifier.size((12 * uiScale).dp))
-                    Spacer(Modifier.width(2.dp))
-                    Text("${warnings.size}", color = Color(0xFFD29922), fontSize = (10 * uiScale).sp, fontFamily = FontFamily.Monospace)
-                }
-            }
-
-            IconButton(onClick = { viewModel.saveCurrentFile(viewportId) }, modifier = Modifier.size((24 * uiScale).dp)) {
-                Icon(Icons.Default.Save, null, tint = Color(0xFF58A6FF), modifier = Modifier.size((14 * uiScale).dp))
-            }
-            IconButton(onClick = { viewModel.splitViewport(viewportId) }, modifier = Modifier.size((24 * uiScale).dp)) {
-                Icon(Icons.Default.VerticalSplit, null, tint = Color.Gray, modifier = Modifier.size((14 * uiScale).dp))
-            }
-            if (activeTabIndices.size > 1) {
-                IconButton(onClick = { viewModel.removeViewport(viewportId) }, modifier = Modifier.size((24 * uiScale).dp)) {
-                    Icon(Icons.Default.Close, null, tint = Color(0xFFF85149), modifier = Modifier.size((14 * uiScale).dp))
-                }
-            }
+        if (editorFocused && focusedViewportId == viewportId && WindowInsets.ime.getBottom(LocalDensity.current) > 0) {
+            SymbolKeys { viewModel.insertInEditor(viewportId, it) }
         }
+    }
+}
 
-        HorizontalDivider(color = Color(0xFF30363D))
+@Composable
+private fun NoFileOpen(viewModel: TerminalViewModel, viewportId: Int, split: Boolean) {
+    val project by viewModel.activeProject.collectAsState()
+    Column(
+        Modifier.fillMaxSize().background(Palette.Background).padding(24.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(if (project == null) "No project open" else "No file open", color = Palette.Muted, fontSize = 15.sp, fontFamily = FontFamily.Monospace)
+        Spacer(Modifier.height(14.dp))
+        if (project == null) {
+            PlainButton("Open a project") { viewModel.setSidebarMode(TerminalViewModel.SidebarMode.PROJECTS) }
+        } else {
+            PlainButton("Browse files") { viewModel.setSidebarMode(TerminalViewModel.SidebarMode.EXPLORER) }
+        }
+        if (split) {
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = { viewModel.removeViewport(viewportId) }) { Text("Close this half", color = Palette.Muted) }
+        }
+    }
+}
 
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            val verticalScrollState = rememberScrollState()
-            val horizontalScrollState = rememberScrollState()
-            val lineCount = activeTab.text.text.count { it == '\n' } + 1
-
-            val showLineNumbers by viewModel.showLineNumbers.collectAsState()
-
-            Row(modifier = Modifier.fillMaxSize().verticalScroll(verticalScrollState)) {
-                // Line numbers
-                if (showLineNumbers) {
-                    Column(
-                        modifier = Modifier.width((40 * uiScale).dp).background(Color(0xFF0D1117)).padding(top = 8.dp),
-                        horizontalAlignment = Alignment.End
-                    ) {
-                        for (i in 1..lineCount) {
-                            Text(
-                                text = i.toString(),
-                                color = Color(0xFF484F58),
-                                fontSize = editorFontSize.sp,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.padding(end = 8.dp),
-                                lineHeight = (editorFontSize * 1.5).sp
-                            )
-                        }
+@Composable
+private fun TabStrip(viewModel: TerminalViewModel, viewportId: Int, activeIndex: Int) {
+    val tabs by viewModel.openTabs.collectAsState()
+    val state = rememberLazyListState()
+    LaunchedEffect(activeIndex) { if (activeIndex >= 0) state.animateScrollToItem(activeIndex) }
+    LazyRow(Modifier.fillMaxWidth().height(40.dp).background(Palette.Panel), state = state) {
+        itemsIndexed(tabs, key = { _, it -> it.file.path }) { index, tab ->
+            val active = index == activeIndex
+            Box(Modifier.fillMaxHeight().background(if (active) Palette.Background else Palette.Panel).clickable { viewModel.switchTab(viewportId, index) }) {
+                Row(Modifier.fillMaxHeight().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (tab.isModified) {
+                        Box(Modifier.size(7.dp).background(Palette.Accent, CircleShape))
+                        Spacer(Modifier.width(7.dp))
                     }
-                }
-
-                val extension = activeTab.file.extension
-                Box(modifier = Modifier.fillMaxWidth().horizontalScroll(horizontalScrollState)) {
-                    BasicTextField(
-                        value = activeTab.text,
-                        onValueChange = { viewModel.updateEditorText(viewportId, it) },
-                        modifier = Modifier.padding(top = 8.dp, start = 8.dp).widthIn(min = 2000.dp), // Ensure wide enough for horizontal scroll
-                        textStyle = TextStyle(
-                            color = Color(0xFFCDD9E5),
-                            fontSize = editorFontSize.sp,
-                            fontFamily = FontFamily.Monospace,
-                            lineHeight = (editorFontSize * 1.5).sp
-                        ),
-                        cursorBrush = SolidColor(Color(0xFF58A6FF)),
-                        visualTransformation = remember(extension, diagnostics) { SyntaxVisualTransformation(extension, diagnostics) },
-                        keyboardOptions = KeyboardOptions(autoCorrect = false, imeAction = ImeAction.None)
+                    Text(
+                        tab.file.name, color = if (active) Palette.Text else Palette.Muted, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)
                     )
-                }
-            }
-
-            // Floating autocomplete dropdown — anchored outside scroll so it always shows
-            if (completionItems.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = (48 * uiScale).dp, bottom = 8.dp)
-                        .background(Color(0xFF1C2128), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                        .border(1.dp, Color(0xFF58A6FF).copy(alpha = 0.5f), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                        .heightIn(max = 220.dp)
-                        .widthIn(min = 220.dp, max = 400.dp)
-                        .shadow(8.dp)
-                ) {
-                    LazyColumn {
-                        items(completionItems.take(20)) { item ->
-                            val icon = when (item.kind) {
-                                1 -> Icons.Default.TextSnippet
-                                2, 3 -> Icons.Default.Functions
-                                5, 6, 10 -> Icons.Default.Code
-                                7, 8, 22 -> Icons.Default.Class
-                                9 -> Icons.Default.Inventory2
-                                11, 12 -> Icons.Default.SettingsEthernet
-                                13, 20 -> Icons.Default.List
-                                14 -> Icons.Default.VpnKey
-                                15 -> Icons.Default.Extension
-                                16 -> Icons.Default.Palette
-                                17 -> Icons.Default.Description
-                                18 -> Icons.Default.Link
-                                19 -> Icons.Default.Folder
-                                21 -> Icons.Default.Lock
-                                25 -> Icons.Default.TypeSpecimen
-                                else -> Icons.Default.Code
-                            }
-                            val iconColor = when (item.kind) {
-                                2, 3 -> Color(0xFFB392F0) // Purple
-                                5, 6, 10 -> Color(0xFF79C0FF) // Blue
-                                7, 8, 22 -> Color(0xFFFFA657) // Orange
-                                14 -> Color(0xFFFF7B72) // Red
-                                15 -> Color(0xFF7EE787) // Green
-                                else -> Color(0xFF58A6FF)
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { viewModel.applyCompletion(viewportId, item) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(icon, null, tint = iconColor, modifier = Modifier.size((14 * uiScale).dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = item.label,
-                                    color = Color.White,
-                                    fontSize = (12 * uiScale).sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                if (!item.detail.isNullOrBlank()) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = item.detail,
-                                        color = Color.Gray,
-                                        fontSize = (10 * uiScale).sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.5f))
-                        }
+                    IconButton(onClick = { viewModel.requestCloseTab(index) }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.Close, "Close ${tab.file.name}", tint = Palette.Muted, modifier = Modifier.size(15.dp))
                     }
                 }
+                if (active) Box(Modifier.matchParentSize(), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFFF78166)))
+                }
             }
-
+            Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Line))
         }
+    }
+}
 
-        // LSP Diagnostics panel — shown when issues exist
-        if (diagnostics.isNotEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 120.dp)
-                    .background(Color(0xFF0D1117))
-                    .border(1.dp, Color(0xFF30363D))
-                    .verticalScroll(rememberScrollState())
-            ) {
+@Composable
+private fun EditorToolbar(viewModel: TerminalViewModel, viewportId: Int, tab: TerminalViewModel.EditorTab, diagnostics: List<Diagnostic>, split: Boolean) {
+    val statuses by viewModel.languageServers.status.collectAsState()
+    val status = statuses[tab.file.extension.lowercase()]
+    Row(Modifier.fillMaxWidth().height(40.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        val (text, color) = when (status?.state) {
+            LanguageServers.State.INSTALLING -> "Setting up ${status.name}..." to Palette.Muted
+            LanguageServers.State.STARTING -> "Starting ${status.name}..." to Palette.Muted
+            LanguageServers.State.FAILED -> "${status.name} help is off" to Palette.Yellow
+            else -> tab.file.path.substringAfter("/projects/").substringAfter('/') to Palette.Muted
+        }
+        Text(text, color = color, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        for (severity in 1..2) {
+            val count = diagnostics.count { (it.severity ?: 1) == severity }
+            if (count > 0) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF161B22)).padding(horizontal = 8.dp, vertical = 4.dp),
+                    Modifier.height(40.dp).clickable(onClickLabel = "Show problems") { viewModel.showBottomTab(TerminalViewModel.BottomTab.PROBLEMS) }.padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("PROBLEMS", color = Color.White.copy(alpha = 0.7f), fontSize = (10 * uiScale).sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(8.dp))
-                    if (errors.isNotEmpty()) {
-                        Text("${errors.size} errors", color = Color(0xFFF85149), fontSize = (10 * uiScale).sp)
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    if (warnings.isNotEmpty()) {
-                        Text("${warnings.size} warnings", color = Color(0xFFD29922), fontSize = (10 * uiScale).sp)
-                    }
-                }
-                diagnostics.forEach { diag ->
-                    val isError = (diag.severity ?: 1) == 1
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            if (isError) Icons.Default.Error else Icons.Default.Warning,
-                            null,
-                            tint = if (isError) Color(0xFFF85149) else Color(0xFFD29922),
-                            modifier = Modifier.size((12 * uiScale).dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "[${diag.range.start.line + 1}:${diag.range.start.character + 1}] ${diag.message}",
-                            color = Color(0xFFCDD9E5),
-                            fontSize = (10 * uiScale).sp,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
-                    }
+                    Icon(if (severity == 1) Icons.Default.Error else Icons.Default.Warning, if (severity == 1) "Errors" else "Warnings", tint = problemColor(severity), modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("$count", color = problemColor(severity), fontSize = 12.sp)
                 }
             }
         }
+        PanelAction(Icons.Default.Undo, "Undo", enabled = tab.history.canUndo) { viewModel.undo(viewportId) }
+        PanelAction(Icons.Default.Redo, "Redo", enabled = tab.history.canRedo) { viewModel.redo(viewportId) }
+        PanelAction(Icons.Default.Save, "Save", tint = Palette.Accent, enabled = tab.isModified) { viewModel.saveCurrentFile(viewportId) }
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            PanelAction(Icons.Default.MoreVert, "Editor options") { menu = true }
+            DropdownMenu(menu, { menu = false }, Modifier.background(Palette.Panel)) {
+                if (tab.file.extension.lowercase() in setOf("html", "htm", "svg")) {
+                    MenuRow("Preview", Icons.Default.Visibility) { menu = false; viewModel.previewFile(tab.file) }
+                }
+                if (split) MenuRow("Close this half", Icons.Default.Close) { menu = false; viewModel.removeViewport(viewportId) }
+                else MenuRow("Split the editor", Icons.Default.VerticalSplit) { menu = false; viewModel.splitViewport(viewportId) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorText(
+    viewModel: TerminalViewModel, viewportId: Int, tab: TerminalViewModel.EditorTab, diagnostics: List<Diagnostic>,
+    modifier: Modifier, onFocus: (Boolean) -> Unit
+) {
+    val fontSize by viewModel.editorFontSize.collectAsState()
+    val showLineNumbers by viewModel.showLineNumbers.collectAsState()
+    val completions by viewModel.completionItems.collectAsState()
+    val focusedViewportId by viewModel.focusedViewportId.collectAsState()
+    val vertical = rememberScrollState()
+    val horizontal = rememberScrollState()
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val density = LocalDensity.current
+    val style = TextStyle(color = Color(0xFFCDD9E5), fontSize = fontSize.sp, fontFamily = FontFamily.Monospace, lineHeight = (fontSize * 1.5).sp)
+    val text = tab.text.text
+    val lineCount = remember(text) { text.count { it == '\n' } + 1 }
+    val digits = lineCount.toString().length.coerceAtLeast(2)
+    val gutter = if (showLineNumbers) with(density) { (fontSize * 0.62f * digits).sp.toDp() } + 20.dp else 0.dp
+
+    // After opening a search result: bring its line to the upper third of the screen.
+    LaunchedEffect(tab.reveal) {
+        if (tab.reveal == 0) return@LaunchedEffect
+        val done = snapshotFlow { layout }.filterNotNull().first()
+        val top = done.getCursorRect(tab.text.selection.start.coerceAtMost(done.layoutInput.text.length)).top
+        vertical.scrollTo((top - vertical.viewportSize / 3f).toInt().coerceAtLeast(0))
+        horizontal.scrollTo(0)
+    }
+
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val textWidth = maxWidth - gutter
+        Row(Modifier.fillMaxSize().verticalScroll(vertical)) {
+            if (showLineNumbers) {
+                // One text for all numbers: a long file would otherwise need thousands of them.
+                Text(
+                    remember(lineCount) { (1..lineCount).joinToString("\n") },
+                    style = style.copy(color = Color(0xFF6E7681), textAlign = TextAlign.End),
+                    modifier = Modifier.width(gutter).padding(top = 8.dp, end = 10.dp)
+                )
+            }
+            Box(Modifier.horizontalScroll(horizontal)) {
+                BasicTextField(
+                    value = tab.text,
+                    onValueChange = { viewModel.updateEditorText(viewportId, it) },
+                    modifier = Modifier.widthIn(min = textWidth).heightIn(min = this@BoxWithConstraints.maxHeight)
+                        .onFocusChanged { onFocus(it.isFocused) }
+                        .padding(start = 6.dp, end = 24.dp, top = 8.dp, bottom = 48.dp),
+                    textStyle = style,
+                    cursorBrush = SolidColor(Palette.Accent),
+                    visualTransformation = remember(tab.file.extension, diagnostics) { SyntaxVisualTransformation(tab.file.extension, diagnostics) },
+                    onTextLayout = { layout = it },
+                    keyboardOptions = KeyboardOptions(autoCorrect = false, keyboardType = KeyboardType.Ascii, imeAction = ImeAction.None)
+                )
+            }
+        }
+
+        if (completions.isNotEmpty() && focusedViewportId == viewportId) {
+            layout?.let { result ->
+                val cursor = result.getCursorRect(tab.text.selection.end.coerceAtMost(result.layoutInput.text.length))
+                val popupWidth = minOf(maxWidth - 16.dp, 340.dp)
+                val x = with(density) { cursor.left.toDp() - horizontal.value.toDp() } + gutter
+                val below = with(density) { (cursor.bottom - vertical.value).toDp() } + 12.dp
+                val above = with(density) { (cursor.top - vertical.value).toDp() } + 4.dp
+                val fits = maxHeight - below >= 120.dp || above < 120.dp
+                val room = (if (fits) maxHeight - below else above).coerceIn(48.dp, 220.dp)
+                CompletionList(
+                    completions, Modifier
+                        .align(if (fits) Alignment.TopStart else Alignment.BottomStart)
+                        .offset(x = x.coerceIn(8.dp, (maxWidth - popupWidth - 8.dp).coerceAtLeast(8.dp)), y = if (fits) below else above - maxHeight)
+                        .width(popupWidth).heightIn(max = room)
+                ) { viewModel.applyCompletion(viewportId, it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompletionList(items: List<CompletionItem>, modifier: Modifier, onPick: (CompletionItem) -> Unit) {
+    val state = rememberLazyListState()
+    LaunchedEffect(items) { state.scrollToItem(0) }
+    LazyColumn(modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF1C2128)).border(1.dp, Palette.Line, RoundedCornerShape(6.dp)), state = state) {
+        items(items) { item ->
+            val (icon, color) = kindIcon(item.kind)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 40.dp).clickable { onPick(item) }.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(icon, null, tint = color, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(item.label, color = Palette.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (!item.detail.isNullOrBlank()) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(item.detail, color = Color(0xFF6E7681), fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** The kinds a language server can report, by its numbers. */
+private fun kindIcon(kind: Int?): Pair<ImageVector, Color> = when (kind) {
+    2, 3, 4 -> Icons.Default.Functions to Color(0xFFD2A8FF)
+    5, 6, 10 -> Icons.Default.DataObject to Color(0xFF79C0FF)
+    7, 8, 22, 25 -> Icons.Default.Category to Color(0xFFFFA657)
+    9 -> Icons.Default.Inventory2 to Color(0xFFFFA657)
+    14 -> Icons.Default.Key to Color(0xFFFF7B72)
+    15 -> Icons.Default.ShortText to Color(0xFF7EE787)
+    17 -> Icons.Default.InsertDriveFile to Palette.Muted
+    19 -> Icons.Default.Folder to Palette.Accent
+    else -> Icons.Default.Code to Palette.Muted
+}
+
+/** Characters that take two or three taps to reach on a phone keyboard. */
+@Composable
+private fun SymbolKeys(onKey: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(42.dp).background(Palette.Panel).horizontalScroll(rememberScrollState())) {
+        SymbolKey("Tab") { onKey("    ") }
+        for (symbol in listOf("{", "}", "(", ")", "[", "]", "<", ">", "=", "\"", "'", "`", ";", ":", "/", "\\", "|", "&", "!", "$", "#", "_", "+", "-", "*")) {
+            SymbolKey(symbol) { onKey(symbol) }
+        }
+    }
+}
+
+@Composable
+private fun SymbolKey(label: String, onClick: () -> Unit) {
+    Box(Modifier.fillMaxHeight().widthIn(min = 40.dp).clickable(onClick = onClick).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+        Text(label, color = Color(0xFFC9D1D9), fontSize = 15.sp, fontFamily = FontFamily.Monospace)
     }
 }

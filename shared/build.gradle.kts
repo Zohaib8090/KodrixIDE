@@ -60,6 +60,11 @@ kotlin {
                 implementation(libs.ktor.client.cio)
             }
         }
+        val desktopTest by getting {
+            dependencies {
+                implementation(kotlin("test"))
+            }
+        }
     }
 }
 

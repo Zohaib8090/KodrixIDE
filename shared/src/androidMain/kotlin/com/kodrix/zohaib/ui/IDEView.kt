@@ -1,336 +1,201 @@
 package com.kodrix.zohaib.ui
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.*
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.border
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.ui.zIndex
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.ui.viewinterop.AndroidView
 import com.kodrix.zohaib.viewmodel.TerminalViewModel
-import coil.compose.AsyncImage
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import kotlinx.coroutines.launch
+import com.kodrix.zohaib.viewmodel.TerminalViewModel.SidebarMode
+
+@Composable
+fun IDEView(viewModel: TerminalViewModel) {
+    val zoom by viewModel.zoom.collectAsState()
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density * zoom, density.fontScale)) {
+        Workspace(viewModel)
+        Dialogs(viewModel)
+    }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun IDEView(viewModel: TerminalViewModel) {
-    val isPanelVisible by viewModel.isPanelVisible.collectAsState()
-    val panelHeight by viewModel.panelHeight.collectAsState()
-    val uiScale by viewModel.uiScale.collectAsState()
+private fun Workspace(viewModel: TerminalViewModel) {
     val sidebarOpen by viewModel.sidebarOpen.collectAsState()
-    val sidebarMode by viewModel.sidebarMode.collectAsState()
-    val activeProject by viewModel.activeProject.collectAsState()
-    var fullScreenImage by remember { mutableStateOf<String?>(null) }
-    // True while a text field in the side panel (Runtimes search, file search, …) has
-    // focus. The keyboard then just covers the screen: resizing for it would push the
-    // terminal panel up. Typing in the terminal or editor still lifts them above it.
+    val browserOpen by viewModel.browserOpen.collectAsState()
+    val previewFile by viewModel.previewFile.collectAsState()
+    val focus = LocalFocusManager.current
+    // While a field in the side panel has focus the keyboard just covers the screen: making room
+    // for it would push the terminal up. Typing in the terminal or editor still lifts them.
     var sidebarFocused by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
-            .then(
-                if (sidebarFocused) Modifier.consumeWindowInsets(WindowInsets.ime)
-                else Modifier.imePadding()
-            )
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Palette.Panel).statusBarsPadding().navigationBarsPadding()
+            .then(if (sidebarFocused) Modifier.consumeWindowInsets(WindowInsets.ime) else Modifier.imePadding())
     ) {
-        val sidebarWidthPx = with(LocalDensity.current) { (280 * uiScale).dp.toPx() }
-        val animationProgress by animateFloatAsState(
-            targetValue = if (sidebarOpen) 1f else 0f,
-            animationSpec = tween(300, easing = FastOutSlowInEasing)
-        )
+        // A tablet has room for the panel beside the editor. On a phone it slides over it.
+        val docked = maxWidth >= 840.dp
+        val panelWidth = if (docked) 340.dp else (maxWidth - ActivityBarWidth - 24.dp).coerceAtMost(400.dp)
 
-        Row(
-            modifier = Modifier.fillMaxSize().padding(start = (48 * uiScale).dp).background(Color(0xFF161B22)), 
-            verticalAlignment = Alignment.Top
-        ) {
-            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                // Sidebar - Always has fixed width but is translated
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width((280 * uiScale).dp)
-                        .graphicsLayer {
-                            translationX = (animationProgress - 1f) * sidebarWidthPx
-                            clip = true
-                        }
-                        .onFocusChanged { sidebarFocused = it.hasFocus }
-                ) {
-                    ProjectSidebar(viewModel)
-                }
+        BackHandler(enabled = browserOpen) { viewModel.closeBrowser() }
+        BackHandler(enabled = sidebarOpen && !docked) { viewModel.toggleSidebar(false) }
 
-                // Editor Area - Pushed by translation, not width
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            translationX = animationProgress * sidebarWidthPx
-                        }
-                ) {
-                    val maxHeight = maxHeight
-                    val constrainedHeight = panelHeight.coerceAtMost(maxHeight * 0.8f)
-                    Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height((32 * uiScale).dp)
-                            .background(Color(0xFF161B22)).padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = activeProject?.let { "📁 $it" } ?: "Kodrix",
-                            color = Color(0xFF8B949E), fontSize = (11 * uiScale).sp,
-                            fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold
+        // On a phone, picking a file should show it.
+        val opened by viewModel.openedFiles.collectAsState()
+        LaunchedEffect(opened) { if (opened > 0 && !docked) viewModel.toggleSidebar(false) }
+        LaunchedEffect(sidebarOpen) { if (!sidebarOpen && sidebarFocused) focus.clearFocus() }
+
+        Row(Modifier.fillMaxSize()) {
+            ActivityBar(viewModel)
+            Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Line))
+            if (docked && sidebarOpen) {
+                Box(Modifier.width(panelWidth).fillMaxHeight().onFocusChanged { sidebarFocused = it.hasFocus }) { SidePanel(viewModel) }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Line))
+            }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                EditorArea(viewModel, browserOpen)
+                if (!docked) {
+                    AnimatedVisibility(sidebarOpen, enter = fadeIn(), exit = fadeOut()) {
+                        Box(
+                            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(
+                                interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Close panel"
+                            ) { viewModel.toggleSidebar(false) }
                         )
-                        Spacer(modifier = Modifier.weight(1f))
-                        NotificationBellButton(viewModel)
                     }
-                    val activeExtensionDetail by viewModel.activeExtensionDetail.collectAsState()
-                    val activeGithubExtensionDetail by viewModel.activeGithubExtensionDetail.collectAsState()
-                    
-                    Box(modifier = Modifier.fillMaxWidth().weight(1f).background(Color(0xFF0D1117))) {
-                        if (activeGithubExtensionDetail != null) {
-                            GithubExtensionDetailView(activeGithubExtensionDetail!!, viewModel, onImageClick = { fullScreenImage = it })
-                        } else if (activeExtensionDetail != null) {
-                            ExtensionDetailView(activeExtensionDetail!!, viewModel)
-                        } else if (sidebarMode == TerminalViewModel.SidebarMode.BROWSER) {
-                            BrowserView(viewModel)
-                        } else {
-                            val activeTabIndices by viewModel.activeTabIndices.collectAsState()
-                            Row(modifier = Modifier.fillMaxSize()) {
-                                activeTabIndices.keys.sorted().forEach { viewportId ->
-                                    Box(modifier = Modifier.weight(1f).fillMaxHeight().border(1.dp, Color(0xFF30363D))) {
-                                        CodeEditor(viewModel, viewportId)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (isPanelVisible) {
-                        val density = LocalDensity.current
-                        Box(modifier = Modifier
-                            .fillMaxWidth()
-                            .height(8.dp)
-                            .background(Color.Transparent)
-                            .draggable(
-                                orientation = Orientation.Vertical,
-                                state = rememberDraggableState { delta ->
-                                    val deltaDp = with(density) { delta.toDp() }
-                                    viewModel.updatePanelHeight(-deltaDp)
-                                }
-                            ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(Color(0xFF30363D)))
-                        }
-                        BottomPanel(viewModel, constrainedHeight)
+                    AnimatedVisibility(sidebarOpen, enter = slideInHorizontally { -it }, exit = slideOutHorizontally { -it }) {
+                        Box(Modifier.width(panelWidth).fillMaxHeight().onFocusChanged { sidebarFocused = it.hasFocus }) { SidePanel(viewModel) }
                     }
                 }
             }
         }
+        previewFile?.let { FilePreview(it) { viewModel.closePreview() } }
     }
+}
 
-    // High-priority Activity Bar Overlay
-    Box(modifier = Modifier.fillMaxHeight().width((48 * uiScale).dp).background(Color(0xFF161B22)).zIndex(10f)) {
-        ActivityBar(viewModel)
+@Composable
+private fun Dialogs(viewModel: TerminalViewModel) {
+    val update by viewModel.availableUpdate.collectAsState()
+    val thirdParty by viewModel.showThirdPartyDialog.collectAsState()
+    SignInDialog(viewModel)
+    UnsavedDialog(viewModel)
+    update?.let { found ->
+        KodrixDialog(
+            "Kodrix ${found.version} is out", "Download", dismiss = "Later",
+            onConfirm = { viewModel.openExternalBrowser(found.downloadUrl); viewModel.dismissUpdate() }, onDismiss = { viewModel.dismissUpdate() }
+        ) {
+            Column(Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
+                MarkdownText(found.releaseNotes, color = Palette.Muted, fontSize = 13.sp)
+            }
+        }
     }
+    if (thirdParty) ThirdPartyServicesDialog { viewModel.acceptThirdPartyServices() }
+}
 
-        val previewFile by viewModel.previewFile.collectAsState()
-        if (previewFile != null) {
-            FilePreview(previewFile!!, onDismiss = { viewModel.closePreview() })
-        }
+@Composable
+private fun EditorArea(viewModel: TerminalViewModel, browserOpen: Boolean) {
+    val panelVisible by viewModel.isPanelVisible.collectAsState()
+    val panelHeight by viewModel.panelHeight.collectAsState()
+    val project by viewModel.activeProject.collectAsState()
+    val branch by viewModel.gitBranch.collectAsState()
+    val isRepository by viewModel.isGitRepository.collectAsState()
 
-        val availableUpdate by viewModel.availableUpdate.collectAsState()
-        if (availableUpdate != null) {
-            UpdateDialog(availableUpdate!!, onDismiss = { viewModel.dismissUpdate() })
-        }
-        
-        if (fullScreenImage != null) {
-            Box(
-                modifier = Modifier.fillMaxSize().background(Color.Black).clickable { fullScreenImage = null },
-                contentAlignment = Alignment.Center
-            ) {
-                coil.compose.AsyncImage(
-                    model = fullScreenImage,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit
-                )
-                IconButton(
-                    onClick = { fullScreenImage = null },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).statusBarsPadding()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val room = maxHeight
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().height(40.dp).background(Palette.Panel).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(project ?: "Kodrix", color = Palette.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (project != null && isRepository) {
+                    Spacer(Modifier.width(10.dp))
+                    Text(branch, color = Palette.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                }
+                Spacer(Modifier.weight(0.01f))
+                InstallsButton(viewModel)
+            }
+            HorizontalDivider(color = Palette.Line)
+            Box(Modifier.fillMaxWidth().weight(1f).background(Palette.Background)) {
+                if (browserOpen) BrowserView(viewModel) else {
+                    val viewports by viewModel.activeTabIndices.collectAsState()
+                    Row(Modifier.fillMaxSize()) {
+                        viewports.keys.sorted().forEachIndexed { position, id ->
+                            if (position > 0) Box(Modifier.width(1.dp).fillMaxHeight().background(Palette.Line))
+                            Box(Modifier.weight(1f).fillMaxHeight()) { CodeEditor(viewModel, id) }
+                        }
+                    }
+                }
+            }
+            if (panelVisible) {
+                val density = LocalDensity.current
+                Box(
+                    Modifier.fillMaxWidth().height(14.dp).background(Palette.Panel).draggable(
+                        orientation = Orientation.Vertical,
+                        state = rememberDraggableState { delta -> viewModel.updatePanelHeight(-with(density) { delta.toDp() }) }
+                    ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Close, null, tint = Color.White, modifier = Modifier.size(32.dp))
+                    HorizontalDivider(Modifier.align(Alignment.TopCenter), color = Palette.Line)
+                    Box(Modifier.width(36.dp).height(3.dp).background(Palette.Line, CircleShape))
                 }
+                // With the keyboard open little is left, and what is being typed into must stay visible.
+                BottomPanel(viewModel, panelHeight.coerceAtMost(room * 0.6f))
             }
-        }
-
-        val showThirdPartyDialog by viewModel.showThirdPartyDialog.collectAsState()
-        if (showThirdPartyDialog) {
-            ThirdPartyServicesDialog(onAccept = { viewModel.acceptThirdPartyServices() })
         }
     }
 }
 
 @Composable
-fun ThirdPartyServicesDialog(onAccept: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = {}, // Force acceptance
-        title = { 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Security, null, tint = Color(0xFF58A6FF), modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(12.dp))
-                Text("Third-Party Services Disclosure", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            }
-        },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(
-                    "Kodrix IDE integrates several third-party services to provide a seamless development experience. By continuing, you acknowledge the use of:",
-                    color = Color.LightGray,
-                    fontSize = 14.sp
-                )
-                Spacer(Modifier.height(16.dp))
-                
-                ServiceItem("GitHub OAuth", "Used for repository access, Gists, and account synchronization.")
-                ServiceItem("Google Gemini AI", "Powers the intelligent coding assistant and agent orchestrator.")
-                ServiceItem("Bore.pub / Tunneling", "Enables local web server previewing and port forwarding.")
-                ServiceItem("NPM / JSR Registry", "Used for searching and installing packages and extensions.")
-                
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "No private code is shared without your explicit action (e.g. asking the AI or pushing to Git).",
-                    color = Color.Gray,
-                    fontSize = 11.sp,
-                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onAccept,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238636)),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
-            ) {
-                Text("I Understand & Accept", color = Color.White, fontWeight = FontWeight.Bold)
-            }
-        },
-        containerColor = Color(0xFF161B22),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
-    )
-}
-
-@Composable
-fun ServiceItem(name: String, description: String) {
-    Column(modifier = Modifier.padding(vertical = 6.dp)) {
-        Text(name, color = Color(0xFF58A6FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(description, color = Color.Gray, fontSize = 12.sp)
-    }
-}
-
-@Composable
-fun UpdateDialog(update: TerminalViewModel.UpdateInfo, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Update Available! 🚀", color = Color.White) },
-        text = {
-            Column {
-                Text("Version ${update.version} is now available on GitHub.", color = Color.Gray, fontSize = 14.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("Release Notes:", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Box(modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState())) {
-                    Text(update.releaseNotes, color = Color.Gray, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(update.downloadUrl))
-                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
-                    onDismiss()
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238636))
-            ) {
-                Text("Update Now", color = Color.White)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Later", color = Color.Gray)
-            }
-        },
-        containerColor = Color(0xFF161B22),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
-    )
-}
-
-@Composable
-fun ProjectSidebar(viewModel: TerminalViewModel) {
-    val sidebarMode by viewModel.sidebarMode.collectAsState()
-    val uiScale by viewModel.uiScale.collectAsState()
-
-    Column(
-        modifier = Modifier
-            .fillMaxHeight()
-            .width((280 * uiScale).dp)
-            .background(Color(0xFF161B22)),
-        verticalArrangement = Arrangement.Top
+private fun SidePanel(viewModel: TerminalViewModel) {
+    val mode by viewModel.sidebarMode.collectAsState()
+    Box(
+        Modifier.fillMaxSize().background(Palette.Panel)
+            // Keeps taps on empty parts from reaching the editor below.
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
     ) {
-        when (sidebarMode) {
-            TerminalViewModel.SidebarMode.PROJECTS -> ProjectListContent(viewModel)
-            TerminalViewModel.SidebarMode.EXPLORER -> FileExplorerContent(viewModel)
-            TerminalViewModel.SidebarMode.GIT -> SourceControlContent(viewModel)
-            TerminalViewModel.SidebarMode.SEARCH -> SearchContent(viewModel)
-            TerminalViewModel.SidebarMode.EXTENSIONS -> ExtensionsContent(viewModel)
-            TerminalViewModel.SidebarMode.MARKETPLACE -> MarketplaceView(viewModel)
-            TerminalViewModel.SidebarMode.DEBUG -> DebugContent(viewModel)
-            TerminalViewModel.SidebarMode.BROWSER -> Box(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-                Text("Web Preview Tools\n\nDebugger Bridge Active", color = Color.Gray, fontSize = (11 * uiScale).sp, fontFamily = FontFamily.Monospace)
-            }
-            TerminalViewModel.SidebarMode.SETTINGS -> SettingsContent(viewModel)
-            TerminalViewModel.SidebarMode.AI -> AIChatContent(viewModel)
+        when (mode) {
+            SidebarMode.PROJECTS -> ProjectsPanel(viewModel)
+            SidebarMode.EXPLORER -> FileExplorerContent(viewModel)
+            SidebarMode.SEARCH -> SearchContent(viewModel)
+            SidebarMode.GIT -> SourceControlContent(viewModel)
+            SidebarMode.RUN -> RunPanel(viewModel)
+            SidebarMode.MARKETPLACE -> MarketplaceView(viewModel)
+            SidebarMode.SETTINGS -> SettingsContent(viewModel)
+            SidebarMode.AI -> AIChatContent(viewModel)
         }
     }
 }
@@ -667,1471 +532,68 @@ fun AIChatContent(viewModel: TerminalViewModel) {
 }
 
 @Composable
-fun DebugContent(viewModel: TerminalViewModel) {
-    val uiScale by viewModel.uiScale.collectAsState()
-    
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("RUN AND DEBUG", color = Color.White.copy(alpha = 0.7f), fontSize = (12 * uiScale).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-            Spacer(Modifier.weight(1f))
-            IconButton(
-                onClick = { viewModel.startDebugProcess() },
-                modifier = Modifier.size((24 * uiScale).dp)
-            ) {
-                Icon(Icons.Default.PlayArrow, "Run and Debug", tint = Color(0xFF238636), modifier = Modifier.size((18 * uiScale).dp))
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            DebugSection("VARIABLES", uiScale) {
-                Box(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("No variables available", color = Color.Gray, fontSize = (11 * uiScale).sp)
-                }
-            }
-            DebugSection("WATCH", uiScale) {
-                Box(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("No expressions watched", color = Color.Gray, fontSize = (11 * uiScale).sp)
-                }
-            }
-            DebugSection("CALL STACK", uiScale) {
-                Box(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Not paused on debugger", color = Color.Gray, fontSize = (11 * uiScale).sp)
-                }
-            }
-            DebugSection("BREAKPOINTS", uiScale) {
-                Box(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("No breakpoints set", color = Color.Gray, fontSize = (11 * uiScale).sp)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun DebugSection(title: String, uiScale: Float, content: @Composable () -> Unit) {
-    var expanded by remember { mutableStateOf(true) }
-    Column(modifier = Modifier.animateContentSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.background(Color(0xFF21262D).copy(alpha = 0.5f)).padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(if (expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight, null, tint = Color.Gray, modifier = Modifier.size((16 * uiScale).dp))
-            Spacer(Modifier.width(4.dp))
-            Text(title, color = Color.White, fontSize = (11 * uiScale).sp, fontWeight = FontWeight.Bold)
-        }
-        if (expanded) content()
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun ExtensionsContent(viewModel: TerminalViewModel) {
-    val uiScale by viewModel.uiScale.collectAsState()
-    val marketplaceExtensions by viewModel.marketplaceExtensions.collectAsState()
-    val npmResults by viewModel.npmResults.collectAsState()
-    val isSearching by viewModel.isSearchingExtensions.collectAsState()
-    val isNpmSearching by viewModel.isNpmSearching.collectAsState()
-    val marketMode by viewModel.marketMode.collectAsState()
-    var searchQuery by remember { mutableStateOf("") }
-
-    LaunchedEffect(searchQuery, marketMode) {
-        if (searchQuery.length >= 2) {
-            if (marketMode == TerminalViewModel.MarketMode.EXTENSIONS) {
-                viewModel.searchExtensions(searchQuery)
-            } else {
-                viewModel.searchNpm(searchQuery)
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF0D1117))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                "MARKETPLACE",
-                color = Color.White.copy(alpha = 0.7f),
-                fontSize = (12 * uiScale).sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.sp
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { viewModel.setMarketMode(TerminalViewModel.MarketMode.EXTENSIONS) }, modifier = Modifier.size((24 * uiScale).dp)) {
-                Icon(Icons.Default.Extension, null, tint = if (marketMode == TerminalViewModel.MarketMode.EXTENSIONS) Color(0xFF58A6FF) else Color.Gray)
-            }
-            Spacer(Modifier.width(8.dp))
-            IconButton(onClick = { viewModel.setMarketMode(TerminalViewModel.MarketMode.PACKAGES) }, modifier = Modifier.size((24 * uiScale).dp)) {
-                Icon(Icons.Default.Layers, null, tint = if (marketMode == TerminalViewModel.MarketMode.PACKAGES) Color(0xFF58A6FF) else Color.Gray)
-            }
-        }
-
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = { 
-                Text(
-                    if (marketMode == TerminalViewModel.MarketMode.EXTENSIONS) "Search Extensions..." else "Search NPM Packages...", 
-                    fontSize = (13 * uiScale).sp, 
-                    color = Color.Gray
-                ) 
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .heightIn(min = (52 * uiScale).dp),
-            textStyle = androidx.compose.ui.text.TextStyle(
-                color = Color.White, 
-                fontSize = (15 * uiScale).sp,
-                fontFamily = FontFamily.SansSerif
-            ),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = Color(0xFF58A6FF),
-                unfocusedBorderColor = Color(0xFF30363D),
-                focusedContainerColor = Color(0xFF161B22),
-                unfocusedContainerColor = Color(0xFF161B22),
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                cursorColor = Color(0xFF58A6FF)
-            ),
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = Color.Gray, modifier = Modifier.size((20 * uiScale).dp)) },
-            singleLine = true
-        )
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                if (searchQuery.isBlank()) {
-                    item {
-                        Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                            Text(
-                                "Type to search for extensions...",
-                                color = Color.Gray,
-                                fontSize = (13 * uiScale).sp
-                            )
-                        }
-                    }
-                } else {
-                    if (marketMode == TerminalViewModel.MarketMode.EXTENSIONS) {
-                        if (marketplaceExtensions.isEmpty() && !isSearching) {
-                            item {
-                                Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                    Text("No extensions found for \"$searchQuery\"", color = Color.Gray, fontSize = (13 * uiScale).sp)
-                                }
-                            }
-                        } else {
-                            item { ExtensionSection("OPEN VSX MARKETPLACE", uiScale) { /* Header */ } }
-                            items(marketplaceExtensions) { ext ->
-                                ExtensionItem(
-                                    name = ext.displayName,
-                                    author = ext.publisher,
-                                    desc = ext.description,
-                                    version = ext.version,
-                                    iconUrl = ext.iconUrl,
-                                    downloads = ext.downloadCount,
-                                    uiScale = uiScale,
-                                    isEnabled = viewModel.isExtensionEnabled("${ext.namespace}.${ext.name}"),
-                                    onToggle = { 
-                                        val id = "${ext.namespace}.${ext.name}"
-                                        viewModel.toggleExtensionEnabled(id, !viewModel.isExtensionEnabled(id))
-                                    },
-                                    onDetailClick = { viewModel.setActiveExtensionDetail(ext) }
-                                )
-                            }
-                        }
-                    } else {
-                        if (npmResults.isEmpty() && !isNpmSearching) {
-                            item {
-                                Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                    Text("No NPM packages found for \"$searchQuery\"", color = Color.Gray, fontSize = (13 * uiScale).sp)
-                                }
-                            }
-                        } else {
-                            item { ExtensionSection("NPM REGISTRY", uiScale) { /* Header */ } }
-                            items(npmResults) { pkg ->
-                                NpmPackageItem(pkg, uiScale) {
-                                    viewModel.installNpmPackage(pkg.name)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (isSearching || isNpmSearching) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(2.dp),
-                    color = Color(0xFF58A6FF),
-                    trackColor = Color.Transparent
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun ExtensionSection(title: String, uiScale: Float, content: @Composable () -> Unit) {
-    var expanded by remember { mutableStateOf(true) }
-    
-    Column(modifier = Modifier.animateContentSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .background(Color(0xFF21262D).copy(alpha = 0.5f))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                if (expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
-                null,
-                tint = Color.Gray,
-                modifier = Modifier.size((16 * uiScale).dp)
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                title, 
-                color = Color.White, 
-                fontSize = (11 * uiScale).sp, 
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
-            )
-        }
-        if (expanded) {
-            content()
-        }
-    }
-}
-
-@Composable
-fun ExtensionItem(
-    name: String, 
-    author: String, 
-    desc: String, 
-    version: String, 
-    iconUrl: String?, 
-    downloads: Int,
-    uiScale: Float,
-    isEnabled: Boolean = true,
-    onToggle: () -> Unit = {},
-    onDetailClick: () -> Unit = {}
-) {
-    var isHovered by remember { mutableStateOf(false) }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onDetailClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(
-            modifier = Modifier
-                .size((48 * uiScale).dp)
-                .background(Color(0xFF161B22), shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
-                .border(1.dp, Color(0xFF30363D), shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
-                .padding(6.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            if (iconUrl != null) {
-                AsyncImage(
-                    model = iconUrl,
-                    contentDescription = name,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(Icons.Default.Extension, null, tint = Color(0xFF58A6FF), modifier = Modifier.size((28 * uiScale).dp))
-            }
-        }
-        
-        Spacer(modifier = Modifier.width(16.dp))
-        
-        Column(modifier = Modifier.weight(1f)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            name, 
-                            color = Color(0xFF58A6FF), 
-                            fontSize = (14 * uiScale).sp, 
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
-                        if (!isEnabled) {
-                            Spacer(Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .background(Color(0xFFF85149).copy(alpha = 0.2f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                            ) {
-                                Text("DISABLED", color = Color(0xFFF85149), fontSize = (8 * uiScale).sp, fontWeight = FontWeight.ExtraBold)
-                            }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(author, color = Color.Gray, fontSize = (11 * uiScale).sp)
-                        Spacer(Modifier.width(8.dp))
-                        Icon(Icons.Default.CloudDownload, null, tint = Color.Gray.copy(alpha = 0.5f), modifier = Modifier.size((12 * uiScale).dp))
-                        Spacer(Modifier.width(2.dp))
-                        Text(formatDownloads(downloads), color = Color.Gray.copy(alpha = 0.5f), fontSize = (10 * uiScale).sp)
-                    }
-                }
-                
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onToggle,
-                        modifier = Modifier.size((28 * uiScale).dp)
-                    ) {
-                        Icon(
-                            if (isEnabled) Icons.Default.CheckCircle else Icons.Default.Block,
-                            null,
-                            tint = if (isEnabled) Color(0xFF3FB950) else Color(0xFFF85149),
-                            modifier = Modifier.size((18 * uiScale).dp)
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Button(
-                        onClick = { /* Install */ },
-                        modifier = Modifier.height((28 * uiScale).dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF238636),
-                            contentColor = Color.White
-                        ),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
-                    ) {
-                        Text("Install", fontSize = (11 * uiScale).sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            
-            Spacer(Modifier.height(4.dp))
-            
-            Text(
-                desc, 
-                color = Color.Gray, 
-                fontSize = (12 * uiScale).sp, 
-                maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                lineHeight = (16 * uiScale).sp
-            )
-        }
-    }
-    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = Color(0xFF30363D).copy(alpha = 0.5f))
-}
-
-@Composable
-fun ExtensionDetailView(extension: TerminalViewModel.MarketplaceExtension, viewModel: TerminalViewModel) {
-    val uiScale by viewModel.uiScale.collectAsState()
-    var selectedVersion by remember(extension.name) { mutableStateOf(extension.version) }
-    var showVersionPicker by remember { mutableStateOf(false) }
-    
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117)).verticalScroll(rememberScrollState())) {
-        Row(
-            modifier = Modifier.fillMaxWidth().background(Color(0xFF161B22)).padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Extension Details", color = Color.Gray, fontSize = (12 * uiScale).sp)
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { viewModel.setActiveExtensionDetail(null) }, modifier = Modifier.size((24 * uiScale).dp)) {
-                Icon(Icons.Default.Close, null, tint = Color.Gray)
-            }
-        }
-        
-        Row(modifier = Modifier.padding(24.dp)) {
-            Box(
-                modifier = Modifier
-                    .size((128 * uiScale).dp)
-                    .background(Color(0xFF161B22), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0xFF30363D), shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (extension.iconUrl != null) {
-                    AsyncImage(model = extension.iconUrl, contentDescription = null, modifier = Modifier.fillMaxSize())
-                } else {
-                    Icon(Icons.Default.Extension, null, tint = Color(0xFF58A6FF), modifier = Modifier.size((64 * uiScale).dp))
-                }
-            }
-            
-            Spacer(Modifier.width(24.dp))
-            
-            Column {
-                Text(extension.displayName, color = Color.White, fontSize = (28 * uiScale).sp, fontWeight = FontWeight.Bold)
-                Text(extension.publisher, color = Color(0xFF58A6FF), fontSize = (16 * uiScale).sp)
-                Spacer(Modifier.height(16.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = { /* Install logic with selectedVersion */ },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238636)),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp)
-                    ) {
-                        Text("Install", fontWeight = FontWeight.Bold)
-                    }
-                    
-                    Spacer(Modifier.width(12.dp))
-                    
-                    val isDisabled = !viewModel.isExtensionEnabled("${extension.namespace}.${extension.name}")
-                    OutlinedButton(
-                        onClick = { viewModel.toggleExtensionEnabled("${extension.namespace}.${extension.name}", isDisabled) },
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-                        modifier = Modifier.height((36 * uiScale).dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (isDisabled) Color(0xFF238636) else Color(0xFFF85149)),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (isDisabled) Color(0xFF238636) else Color(0xFFF85149))
-                    ) {
-                        Text(if (isDisabled) "Enable" else "Disable", fontSize = (12 * uiScale).sp)
-                    }
-
-                    Spacer(Modifier.width(12.dp))
-                    
-                    Box {
-                        OutlinedButton(
-                            onClick = { showVersionPicker = true },
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF30363D))
-                        ) {
-                            Text(selectedVersion, fontSize = (12 * uiScale).sp)
-                            Icon(Icons.Default.ArrowDropDown, null, modifier = Modifier.size((16 * uiScale).dp))
-                        }
-                        
-                        DropdownMenu(
-                            expanded = showVersionPicker,
-                            onDismissRequest = { showVersionPicker = false },
-                            modifier = Modifier.background(Color(0xFF161B22)).border(1.dp, Color(0xFF30363D))
-                        ) {
-                            val versions = extension.versions.ifEmpty { listOf(extension.version) }
-                            versions.forEach { version ->
-                                DropdownMenuItem(
-                                    text = { Text(version, color = Color.White) },
-                                    onClick = {
-                                        selectedVersion = version
-                                        showVersionPicker = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        
-        HorizontalDivider(modifier = Modifier.padding(horizontal = 24.dp), color = Color(0xFF30363D))
-        
-        Column(modifier = Modifier.padding(24.dp)) {
-            Text("Description", color = Color.White, fontSize = (18 * uiScale).sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                extension.description,
-                color = Color.Gray,
-                fontSize = (14 * uiScale).sp,
-                lineHeight = (20 * uiScale).sp
-            )
-            
-            Spacer(Modifier.height(32.dp))
-            Text("Information", color = Color.White, fontSize = (18 * uiScale).sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            InfoRow("Publisher", extension.publisher, uiScale)
-            InfoRow("Downloads", formatDownloads(extension.downloadCount), uiScale)
-            InfoRow("Identifier", "${extension.namespace}.${extension.name}", uiScale)
-        }
-    }
-}
-
-@Composable
-fun InfoRow(label: String, value: String, uiScale: Float) {
-    Row(modifier = Modifier.padding(vertical = 4.dp)) {
-        Text(label, color = Color.Gray, modifier = Modifier.width(100.dp), fontSize = (13 * uiScale).sp)
-        Text(value, color = Color.White, fontSize = (13 * uiScale).sp)
-    }
-}
-
-fun formatDownloads(count: Int): String {
-    return when {
-        count >= 1_000_000 -> "${String.format("%.1f", count / 1_000_000f)}M"
-        count >= 1_000 -> "${count / 1_000}K"
-        else -> count.toString()
-    }
-}
-
-@Composable
-fun ProjectListContent(viewModel: TerminalViewModel) {
-    val projects by viewModel.projects.collectAsState()
-    val activeProject by viewModel.activeProject.collectAsState()
-    val uiScale by viewModel.uiScale.collectAsState()
-    var showNewProjectDialog by remember { mutableStateOf(false) }
-    var projectToDelete by remember { mutableStateOf<String?>(null) }
-    var pendingExportProject by remember { mutableStateOf<String?>(null) }
-
-    val importAction = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: android.net.Uri? ->
-        uri?.let { viewModel.importProjectZip(it) }
-    }
-    val exportAction = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: android.net.Uri? ->
-        uri?.let { pendingExportProject?.let { name -> viewModel.exportProjectZip(name, it) } }
-    }
-
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().height((44 * uiScale).dp)
-                .background(Color(0xFF0D1117)).padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("PROJECTS", color = Color(0xFF58A6FF), fontSize = (11 * uiScale).sp,
-                fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
-                modifier = Modifier.weight(1f))
-            IconButton(onClick = { showNewProjectDialog = true }, modifier = Modifier.size((32 * uiScale).dp)) {
-                Icon(Icons.Default.Add, null, tint = Color(0xFF58A6FF), modifier = Modifier.size((18 * uiScale).dp))
-            }
-            var showCloneDialog by remember { mutableStateOf(false) }
-            IconButton(onClick = { showCloneDialog = true }, modifier = Modifier.size((32 * uiScale).dp)) {
-                Icon(Icons.Default.CloudDownload, "Clone Git", tint = Color(0xFF58A6FF), modifier = Modifier.size((18 * uiScale).dp))
-            }
-            if (showCloneDialog) {
-                CloneProjectDialog(
-                    onConfirm = { url, name, user, token -> 
-                        viewModel.cloneProject(url, name, user, token)
-                        showCloneDialog = false 
-                    },
-                    onDismiss = { showCloneDialog = false }
-                )
-            }
-            IconButton(onClick = { importAction.launch("application/zip") }, modifier = Modifier.size((32 * uiScale).dp)) {
-                Icon(Icons.Default.FileUpload, "Import ZIP", tint = Color(0xFF58A6FF), modifier = Modifier.size((18 * uiScale).dp))
-            }
-            IconButton(onClick = { viewModel.toggleSidebar() }, modifier = Modifier.size((32 * uiScale).dp)) {
-                Icon(Icons.Default.Close, null, tint = Color.Gray, modifier = Modifier.size((16 * uiScale).dp))
-            }
-        }
-        HorizontalDivider(color = Color(0xFF30363D))
-
-        val cloneProgress by viewModel.cloneProgress.collectAsState()
-        val setupStatus by viewModel.setupStatus.collectAsState()
-
-        if (cloneProgress > 0 || setupStatus.contains("Cloning") || setupStatus.contains("Preparing") || setupStatus.contains("Receiving") || setupStatus.contains("Resolving")) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Text(setupStatus, color = Color.Gray, fontSize = (11 * uiScale).sp)
-                Spacer(Modifier.height(4.dp))
-                LinearProgressIndicator(
-                    progress = { if (cloneProgress > 0) cloneProgress / 100f else 0f },
-                    modifier = Modifier.fillMaxWidth().height(2.dp),
-                    color = Color(0xFF58A6FF),
-                    trackColor = Color(0xFF30363D)
-                )
-            }
-            HorizontalDivider(color = Color(0xFF30363D))
-        }
-
-        if (projects.isEmpty()) {
-            Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                Text("No projects yet.\nTap ＋ to create one.", color = Color.Gray,
-                    fontSize = (11 * uiScale).sp, fontFamily = FontFamily.Monospace)
-            }
-        }
-
-        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            projects.forEach { name ->
-                val isActive = name == activeProject
-                Row(
-                    modifier = Modifier.fillMaxWidth()
-                        .background(if (isActive) Color(0xFF21262D) else Color.Transparent)
-                        .clickable { viewModel.openProject(name) }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (isActive) Box(Modifier.width(3.dp).height((16 * uiScale).dp).background(Color(0xFF58A6FF)))
-                    Spacer(Modifier.width(if (isActive) 6.dp else 9.dp))
-                    Text("📁 $name", color = if (isActive) Color.White else Color(0xFF8B949E),
-                        fontSize = (12 * uiScale).sp, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { 
-                        pendingExportProject = name
-                        exportAction.launch("$name.zip") 
-                    }, modifier = Modifier.size((24 * uiScale).dp)) {
-                        Icon(Icons.Default.FileDownload, "Export ZIP", tint = Color(0xFF444C56), modifier = Modifier.size((14 * uiScale).dp))
-                    }
-                    IconButton(onClick = { projectToDelete = name }, modifier = Modifier.size((24 * uiScale).dp)) {
-                        Icon(Icons.Default.Delete, null, tint = Color(0xFF444C56), modifier = Modifier.size((14 * uiScale).dp))
-                    }
-                }
-            }
-        }
-
-        HorizontalDivider(color = Color(0xFF30363D))
-        Row(modifier = Modifier.fillMaxWidth().clickable { viewModel.refreshProjects() }.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Refresh, null, tint = Color.Gray, modifier = Modifier.size((14 * uiScale).dp))
-            Spacer(Modifier.width(6.dp))
-            Text("Refresh List", color = Color.Gray, fontSize = (11 * uiScale).sp)
-        }
-    }
-
-    if (showNewProjectDialog) {
-        NewProjectDialog(onConfirm = { name -> viewModel.createProject(name); showNewProjectDialog = false },
-            onDismiss = { showNewProjectDialog = false })
-    }
-
-    projectToDelete?.let { name ->
-        AlertDialog(
-            onDismissRequest = { projectToDelete = null },
-            title = { Text("Delete Project", color = Color.White) },
-            text = { Text("Delete \"$name\" and all its files? This cannot be undone.", color = Color.Gray) },
-            confirmButton = { TextButton(onClick = { viewModel.deleteProject(name); projectToDelete = null }) { Text("Delete", color = Color.Red) } },
-            dismissButton = { TextButton(onClick = { projectToDelete = null }) { Text("Cancel", color = Color(0xFF58A6FF)) } },
-            containerColor = Color(0xFF161B22)
-        )
-    }
-}
-
-@Composable
-fun NewProjectDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = Color(0xFF161B22),
-        title = { Text("New Project", color = Color.White, fontWeight = FontWeight.Bold) },
-        text = {
-            Column {
-                Text("Enter a project name:", color = Color.Gray, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-                BasicTextField(
-                    value = name, onValueChange = { name = it },
-                    textStyle = TextStyle(color = Color.White, fontFamily = FontFamily.Monospace, fontSize = 14.sp),
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF0D1117)).padding(10.dp),
-                    decorationBox = { inner ->
-                        if (name.isEmpty()) Text("my-project", color = Color.DarkGray, fontFamily = FontFamily.Monospace)
-                        inner()
-                    }
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = { if (name.isNotBlank()) onConfirm(name) }) { Text("Create", color = Color(0xFF58A6FF)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Color.Gray) } }
-    )
-}
-
-@Composable
-fun BottomPanel(viewModel: TerminalViewModel, height: Dp) {
-    var selectedTab by remember { mutableStateOf("TERMINAL") }
-    val tabs = listOf("PROBLEMS", "OUTPUT", "DEBUG CONSOLE", "TERMINAL", "PORTS")
-    val uiScale by viewModel.uiScale.collectAsState()
-
-    Surface(modifier = Modifier.fillMaxWidth().height(height), color = Color.Black) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(modifier = Modifier.fillMaxWidth().height((35 * uiScale).dp).background(Color(0xFF161B22)), verticalAlignment = Alignment.CenterVertically) {
-                Row(modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(start = 8.dp)) {
-                    tabs.forEach { tab ->
-                        val isSelected = selectedTab == tab
-                        Box(modifier = Modifier.width((85 * uiScale).dp).fillMaxHeight().clickable { selectedTab = tab }, contentAlignment = Alignment.Center) {
-                            Text(text = tab, color = if (isSelected) Color.White else Color.Gray, fontSize = (10 * uiScale).sp, fontWeight = FontWeight.Normal)
-                            if (isSelected) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(Color(0xFF58A6FF)))
-                        }
-                    }
-                }
-                IconButton(onClick = { viewModel.togglePanel(false) }, modifier = Modifier.size((35 * uiScale).dp)) {
-                    Icon(Icons.Default.Close, null, tint = Color.Gray, modifier = Modifier.size((16 * uiScale).dp))
-                }
-            }
-            Box(modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black)) {
-                when (selectedTab) {
-                    "TERMINAL" -> TerminalTabContent(viewModel)
-                    "PROBLEMS" -> ProblemsView(viewModel)
-                    "OUTPUT" -> OutputView(viewModel)
-                    "DEBUG CONSOLE" -> DebugConsoleView(viewModel)
-                    "PORTS" -> PortsTabContent(viewModel)
-                    else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(selectedTab, color = Color.DarkGray) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun DebugConsoleView(viewModel: TerminalViewModel) {
-    val logcatLines by viewModel.logcatOutput.collectAsState()
-    val filter by viewModel.logcatFilter.collectAsState()
-    val uiScale by viewModel.uiScale.collectAsState()
-    val scrollState = rememberScrollState()
-    
-    val filteredLines = remember(logcatLines, filter) {
-        if (filter.isBlank()) logcatLines
-        else logcatLines.filter { it.contains(filter, ignoreCase = true) }
-    }
-
-    LaunchedEffect(filteredLines.size) {
-        scrollState.animateScrollTo(scrollState.maxValue)
-    }
-
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BasicTextField(
-                value = filter,
-                onValueChange = { viewModel.updateLogcatFilter(it) },
-                modifier = Modifier.weight(1f).background(Color(0xFF161B22), androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                    .border(1.dp, Color(0xFF30363D), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(8.dp),
-                textStyle = TextStyle(color = Color.White, fontSize = (11 * uiScale).sp, fontFamily = FontFamily.Monospace),
-                cursorBrush = SolidColor(Color(0xFF58A6FF)),
-                decorationBox = { innerTextField ->
-                    if (filter.isEmpty()) Text("Filter (e.g. text, !exclude)", color = Color.Gray, fontSize = (11 * uiScale).sp)
-                    innerTextField()
-                }
-            )
-            Spacer(Modifier.width(8.dp))
-            val isPaused by viewModel.isLogsPaused.collectAsState()
-            IconButton(
-                onClick = { viewModel.toggleLogsPause() },
-                modifier = Modifier.size((32 * uiScale).dp).background(if (isPaused) Color(0xFFD29922).copy(alpha = 0.1f) else Color.Transparent, androidx.compose.foundation.shape.CircleShape)
-            ) {
-                Icon(if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause, "Toggle Logs", tint = if (isPaused) Color(0xFFD29922) else Color.Gray, modifier = Modifier.size((18 * uiScale).dp))
-            }
-            Spacer(Modifier.width(8.dp))
-            IconButton(
-                onClick = { viewModel.stopDebugProcess() },
-                modifier = Modifier.size((32 * uiScale).dp).background(Color(0xFFF85149).copy(alpha = 0.1f), androidx.compose.foundation.shape.CircleShape)
-            ) {
-                Icon(Icons.Default.Stop, "Stop Process", tint = Color(0xFFF85149), modifier = Modifier.size((18 * uiScale).dp))
-            }
-        }
-        HorizontalDivider(color = Color(0xFF30363D))
-
-        Column(modifier = Modifier.weight(1f).padding(8.dp).verticalScroll(scrollState)) {
-            filteredLines.forEach { line ->
-                val color = when {
-                    line.contains(" E ") || line.contains("Error") -> Color(0xFFF85149)
-                    line.contains(" W ") || line.contains("Warn") -> Color(0xFFD29922)
-                    line.contains(" I ") -> Color(0xFF58A6FF)
-                    else -> Color.Gray
-                }
-                Text(
-                    text = line,
-                    color = color,
-                    fontSize = (10 * uiScale).sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(vertical = 1.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun SplashScreen(viewModel: TerminalViewModel) {
     val status by viewModel.setupStatus.collectAsState()
-    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117)), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("Kodrix", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(16.dp))
-            CircularProgressIndicator(color = Color(0xFF58A6FF))
-            Spacer(Modifier.height(16.dp))
-            Text(status, color = Color.Gray, fontSize = 14.sp)
-        }
+    Column(
+        Modifier.fillMaxSize().background(Palette.Background), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("Kodrix", color = Palette.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        Spacer(Modifier.height(20.dp))
+        LinearProgressIndicator(Modifier.width(160.dp).height(2.dp), color = Palette.Accent, trackColor = Palette.Line)
+        Spacer(Modifier.height(14.dp))
+        Text(status, color = Palette.Muted, fontSize = 13.sp)
     }
 }
 
+/** An HTML or SVG file, drawn without starting a server. */
 @Composable
-fun FilePreview(file: java.io.File, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        confirmButton = {},
-        containerColor = Color(0xFF0D1117),
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(file.name, color = Color.White, modifier = Modifier.weight(1f), fontSize = 16.sp)
-                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, null, tint = Color.Gray) }
-            }
-        },
-        text = {
-            Column(modifier = Modifier.fillMaxSize()) {
-                androidx.compose.ui.viewinterop.AndroidView(
-                    factory = { context ->
-                        android.webkit.WebView(context).apply {
-                            settings.apply {
-                                javaScriptEnabled = true
-                                allowFileAccess = true
-                                allowContentAccess = true
-                                domStorageEnabled = true
-                                loadWithOverviewMode = true
-                                useWideViewPort = true
-                            }
-                            webViewClient = android.webkit.WebViewClient()
-                            loadUrl("file://${file.absolutePath}")
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize().background(Color.White)
-                )
-            }
-        }
-    )
-}
-
-@Composable
-fun PortsTabContent(viewModel: TerminalViewModel) {
-    val activeTunnels by viewModel.activeTunnels.collectAsState()
-    var portInput by remember { mutableStateOf("") }
-    val uiScale by viewModel.uiScale.collectAsState()
-    val context = LocalContext.current
-
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117)).padding(16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            BasicTextField(
-                value = portInput,
-                onValueChange = { portInput = it.filter { char -> char.isDigit() } },
-                textStyle = TextStyle(color = Color.White, fontFamily = FontFamily.Monospace, fontSize = (13 * uiScale).sp),
-                modifier = Modifier.weight(1f).background(Color(0xFF161B22)).padding(10.dp),
-                decorationBox = { inner ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (portInput.isEmpty()) Text("Enter port (e.g. 3000)", color = Color.DarkGray, fontFamily = FontFamily.Monospace)
-                        inner()
-                    }
+private fun FilePreview(file: java.io.File, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    Column(Modifier.fillMaxSize().background(Palette.Panel)) {
+        PanelHeader(file.name) { PanelAction(Icons.Default.Close, "Close preview", onClick = onClose) }
+        AndroidView(
+            factory = { context ->
+                android.webkit.WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.allowFileAccess = true
+                    settings.domStorageEnabled = true
+                    settings.loadWithOverviewMode = true
+                    settings.useWideViewPort = true
+                    webViewClient = android.webkit.WebViewClient()
+                    loadUrl(android.net.Uri.fromFile(file).toString())
                 }
-            )
-            Spacer(Modifier.width(16.dp))
-            Button(
-                onClick = { 
-                    portInput.toIntOrNull()?.let { viewModel.startTunnel(it) }
-                    portInput = ""
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF58A6FF)),
-                enabled = portInput.isNotBlank()
-            ) {
-                Text("Forward Port", color = Color.White, fontSize = (12 * uiScale).sp, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        HorizontalDivider(color = Color(0xFF30363D))
-        Spacer(Modifier.height(8.dp))
-
-        if (activeTunnels.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No active port forwards", color = Color.Gray, fontSize = (12 * uiScale).sp)
-            }
-        } else {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                activeTunnels.forEach { tunnel ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).background(Color(0xFF161B22)).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Port ${tunnel.port}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (14 * uiScale).sp)
-                            Spacer(Modifier.height(4.dp))
-                            Text(tunnel.url, color = Color(0xFF58A6FF), fontFamily = FontFamily.Monospace, fontSize = (12 * uiScale).sp,
-                                modifier = Modifier.clickable {
-                                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    val clip = android.content.ClipData.newPlainText("URL", tunnel.url)
-                                    clipboard.setPrimaryClip(clip)
-                                    android.widget.Toast.makeText(context, "URL Copied", android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                        }
-                        Row {
-                            IconButton(onClick = { viewModel.openInBrowser(tunnel.url) }) {
-                                Icon(Icons.Default.OpenInNew, "Open in Internal Browser", tint = Color(0xFF58A6FF), modifier = Modifier.size((18 * uiScale).dp))
-                            }
-                            IconButton(onClick = { viewModel.openExternalBrowser(tunnel.url) }) {
-                                Icon(Icons.Default.Launch, "Open External", tint = Color.Gray, modifier = Modifier.size((18 * uiScale).dp))
-                            }
-                            IconButton(onClick = { viewModel.stopTunnel(tunnel.port) }) {
-                                Icon(Icons.Default.StopCircle, "Stop Tunnel", tint = Color(0xFFF85149), modifier = Modifier.size((18 * uiScale).dp))
-                            }
-                        }
-
-                    }
-                }
-            }
-        }
+            },
+            onRelease = { it.destroy() },
+            modifier = Modifier.fillMaxWidth().weight(1f).background(Color.White)
+        )
     }
 }
 
+/** Downloads and installs: what is running and how the last ones ended. */
 @Composable
-fun MarketplaceContent(viewModel: TerminalViewModel) {
-    val uiScale by viewModel.uiScale.collectAsState()
-    val status by viewModel.binaryUpdateStatus.collectAsState()
-    val progress by viewModel.binaryUpdateProgress.collectAsState()
-    val progressInfo by viewModel.binaryUpdateProgressInfo.collectAsState()
-    val isUpdating by viewModel.isUpdatingBinaries.collectAsState()
-    val nodeVersion by viewModel.nodeVersion.collectAsState()
-    val gitVersion by viewModel.gitVersion.collectAsState()
-    val extensions by viewModel.availableExtensions.collectAsState()
-    val isScanning by viewModel.isScanningMarketplace.collectAsState()
-
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117))) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("MARKETPLACE", color = Color.White.copy(alpha = 0.7f), fontSize = (12 * uiScale).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-            Spacer(Modifier.weight(1f))
-            if (isScanning) {
-                CircularProgressIndicator(modifier = Modifier.size((12 * uiScale).dp), color = Color(0xFF58A6FF), strokeWidth = 2.dp)
-            } else {
-                IconButton(onClick = { viewModel.scanMarketplace() }, modifier = Modifier.size((24 * uiScale).dp)) {
-                    Icon(Icons.Default.Refresh, null, tint = Color.Gray, modifier = Modifier.size((16 * uiScale).dp))
-                }
-            }
+private fun InstallsButton(viewModel: TerminalViewModel) {
+    val entries by viewModel.binaryManager.notificationsList.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    val running = entries.any { it.isOngoing }
+    Box {
+        PanelAction(Icons.Default.Notifications, "Installs", tint = if (running) Palette.Accent else Palette.Muted) { open = true }
+        if (entries.isNotEmpty()) {
+            Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(7.dp).background(if (running) Palette.Accent else Palette.Yellow, CircleShape))
         }
-
-        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            // Extensions Section
-            if (extensions.isEmpty() && !isScanning) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("No extensions found in /marketplace folder", color = Color.Gray, fontSize = (12 * uiScale).sp)
-                }
-            } else {
-                extensions.forEach { ext ->
-                    ExtensionItem(
-                        extension = ext, 
-                        uiScale = uiScale, 
-                        isEnabled = viewModel.isExtensionEnabled(ext.id),
-                        onToggle = { viewModel.toggleExtensionEnabled(ext.id, !viewModel.isExtensionEnabled(ext.id)) }
-                    ) {
-                        viewModel.selectGithubExtension(ext)
-                    }
-                }
-            }
-
-            HorizontalDivider(color = Color(0xFF30363D), modifier = Modifier.padding(vertical = 8.dp))
-
-            // System Runtimes Section
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text("SYSTEM RUNTIMES", color = Color.White.copy(alpha = 0.5f), fontSize = (11 * uiScale).sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(16.dp))
-                
-                BinaryInfoRow("Node.js Runtime", nodeVersion, Icons.Default.Code, uiScale)
-                BinaryInfoRow("Git SCM", gitVersion, Icons.Default.AccountTree, uiScale)
-                
-                Spacer(Modifier.height(24.dp))
-                
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF161B22), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                        .padding(16.dp)
-                ) {
-                    Text("Binary Update Service", color = Color.White, fontSize = (13 * uiScale).sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(4.dp))
-                    Text(status, color = if (status.contains("Error")) Color(0xFFF85149) else Color(0xFF58A6FF), fontSize = (11 * uiScale).sp, fontFamily = FontFamily.Monospace)
-                    
-                    if (isUpdating || progressInfo.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(progressInfo, color = Color.Gray, fontSize = (10 * uiScale).sp, modifier = Modifier.weight(1f))
-                            if (isUpdating) {
-                                Text("${(progress * 100).toInt()}%", color = Color(0xFF58A6FF), fontSize = (10 * uiScale).sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
+        DropdownMenu(open, { open = false }, Modifier.background(Palette.Panel).width(300.dp)) {
+            if (entries.isEmpty()) EmptyNote("Downloads and installs show up here.")
+            entries.forEach { entry ->
+                val failed = entry.title.contains("Failed", ignoreCase = true)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(entry.title, color = if (failed) Palette.Red else Palette.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(entry.text, color = Palette.Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    if (entry.isOngoing) entry.progress?.let { done ->
                         Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth().height(4.dp),
-                            color = Color(0xFF58A6FF),
-                            trackColor = Color(0xFF30363D)
-                        )
-                    }
-                    
-                    Spacer(Modifier.height(16.dp))
-                    
-                    Row {
-                        Button(
-                            onClick = { viewModel.checkBinaryUpdates() },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF21262D)),
-                            enabled = !isUpdating,
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text("Check", fontSize = (10 * uiScale).sp)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Button(
-                            onClick = { viewModel.applyBinaryUpdate() },
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238636)),
-                            enabled = !isUpdating,
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text("Update", fontSize = (10 * uiScale).sp, fontWeight = FontWeight.Bold)
-                        }
+                        LinearProgressIndicator(progress = { done }, modifier = Modifier.fillMaxWidth().height(3.dp), color = Palette.Accent, trackColor = Palette.Line)
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun ExtensionItem(extension: com.kodrix.zohaib.bridge.Extension, uiScale: Float, isEnabled: Boolean = true, onToggle: () -> Unit, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .clickable { onClick() }
-            .background(Color(0xFF161B22), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size((40 * uiScale).dp)
-                .background(Color(0xFF0D1117), androidx.compose.foundation.shape.RoundedCornerShape(4.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (extension.iconUrl != null) {
-                coil.compose.AsyncImage(
-                    model = extension.iconUrl,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(Icons.Default.Extension, null, tint = Color.Gray, modifier = Modifier.size((20 * uiScale).dp))
-            }
-        }
-        
-        Spacer(Modifier.width(12.dp))
-        
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(extension.name, color = Color.White, fontSize = (13 * uiScale).sp, fontWeight = FontWeight.Bold)
-                if (!isEnabled) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .background(Color(0xFFF85149).copy(alpha = 0.2f), androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        Text("DISABLED", color = Color(0xFFF85149), fontSize = (8 * uiScale).sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                }
-            }
-            Text(extension.description, color = Color.Gray, fontSize = (10 * uiScale).sp, maxLines = 1)
-            Text("By ${extension.author}", color = Color(0xFF58A6FF).copy(alpha = 0.7f), fontSize = (9 * uiScale).sp)
-        }
-        
-        Spacer(Modifier.width(8.dp))
-        
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (extension.isInstalled) {
-                IconButton(
-                    onClick = onToggle,
-                    modifier = Modifier.size((28 * uiScale).dp)
-                ) {
-                    Icon(
-                        if (isEnabled) Icons.Default.CheckCircle else Icons.Default.Cancel,
-                        null,
-                        tint = if (isEnabled) Color(0xFF3FB950) else Color(0xFFF85149),
-                        modifier = Modifier.size((18 * uiScale).dp)
-                    )
-                }
-                Spacer(Modifier.width(4.dp))
-            }
-
-            Button(
-                onClick = onClick,
-                enabled = !extension.isInstalled,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (extension.isInstalled) Color.Transparent else Color(0xFF238636),
-                    contentColor = if (extension.isInstalled) Color(0xFF3FB950) else Color.White
-                ),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                modifier = Modifier.height((28 * uiScale).dp)
-            ) {
-                Text(if (extension.isInstalled) "Installed" else "Install", fontSize = (10 * uiScale).sp, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-
-
-@Composable
-fun GithubExtensionDetailView(
-    extension: com.kodrix.zohaib.bridge.Extension, 
-    viewModel: TerminalViewModel,
-    onImageClick: (String) -> Unit
-) {
-    val uiScale by viewModel.uiScale.collectAsState()
-    var selectedVersion by remember { mutableStateOf(extension.versions.firstOrNull() ?: "Latest") }
-    var showVersionPicker by remember { mutableStateOf(false) }
-
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1117)).padding(24.dp).verticalScroll(rememberScrollState())) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { viewModel.selectGithubExtension(null) }) {
-                Icon(Icons.Default.ArrowBack, null, tint = Color.Gray)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text("Extension Details", color = Color.Gray, fontSize = (12 * uiScale).sp)
-        }
-        
-        Spacer(Modifier.height(24.dp))
-        
-        Row(verticalAlignment = Alignment.Top) {
-            Box(
-                modifier = Modifier
-                    .size((96 * uiScale).dp)
-                    .background(Color(0xFF161B22), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                if (extension.iconUrl != null) {
-                    coil.compose.AsyncImage(model = extension.iconUrl, contentDescription = null, modifier = Modifier.fillMaxSize().padding(16.dp))
-                } else {
-                    Icon(Icons.Default.Extension, null, tint = Color.Gray, modifier = Modifier.size((48 * uiScale).dp))
-                }
-            }
-            
-            Spacer(Modifier.width((24 * uiScale).dp))
-            
-            Column(modifier = Modifier.weight(1f)) {
-                Text(extension.name, color = Color.White, fontSize = (24 * uiScale).sp, fontWeight = FontWeight.Bold)
-                Text("by ${extension.author}", color = Color(0xFF58A6FF), fontSize = (14 * uiScale).sp)
-                Spacer(Modifier.height(8.dp))
-                Text(extension.description, color = Color.Gray, fontSize = (13 * uiScale).sp)
-                
-                Spacer(Modifier.height(24.dp))
-                
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Button(
-                        onClick = { viewModel.installGithubExtension(extension, selectedVersion) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238636)),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-                        modifier = Modifier.height((36 * uiScale).dp)
-                    ) {
-                        val isInstalled = extension.isInstalled
-                        Text(if (isInstalled) "Update / Reinstall" else "Install", fontWeight = FontWeight.Bold)
-                    }
-                    
-                    Spacer(Modifier.width(12.dp))
-                    
-                    if (extension.isInstalled) {
-                        val isDisabled = !viewModel.isExtensionEnabled(extension.id)
-                        OutlinedButton(
-                            onClick = { viewModel.toggleExtensionEnabled(extension.id, isDisabled) },
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-                            modifier = Modifier.height((36 * uiScale).dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = if (isDisabled) Color(0xFF238636) else Color(0xFFF85149)),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, if (isDisabled) Color(0xFF238636) else Color(0xFFF85149))
-                        ) {
-                            Text(if (isDisabled) "Enable" else "Disable", fontSize = (12 * uiScale).sp)
-                        }
-                        
-                        Spacer(Modifier.width(12.dp))
-                    }
-
-                    // Version Selector
-                    Box {
-                        OutlinedButton(
-                            onClick = { showVersionPicker = true },
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-                            modifier = Modifier.height((36 * uiScale).dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF30363D))
-                        ) {
-                            Text(selectedVersion, fontSize = (12 * uiScale).sp)
-                            Icon(Icons.Default.ArrowDropDown, null, modifier = Modifier.size((16 * uiScale).dp))
-                        }
-                        
-                        DropdownMenu(
-                            expanded = showVersionPicker,
-                            onDismissRequest = { showVersionPicker = false },
-                            modifier = Modifier.background(Color(0xFF161B22)).border(1.dp, Color(0xFF30363D))
-                        ) {
-                            val versions = if (extension.versions.isEmpty()) listOf("Latest") else extension.versions
-                            versions.forEach { version ->
-                                DropdownMenuItem(
-                                    text = { Text(version, color = Color.White) },
-                                    onClick = {
-                                        selectedVersion = version
-                                        showVersionPicker = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        
-        if (extension.screenshots.isNotEmpty()) {
-            Spacer(Modifier.height(32.dp))
-            Text("Screenshots", color = Color.White, fontSize = (16 * uiScale).sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(16.dp))
-            Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                extension.screenshots.forEach { screenshot ->
-                    Box(
-                        modifier = Modifier
-                            .width((240 * uiScale).dp)
-                            .height((135 * uiScale).dp)
-                            .padding(end = 12.dp)
-                            .background(Color(0xFF161B22), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                            .clickable { onImageClick(screenshot) }
-                            .border(1.dp, Color(0xFF30363D), androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                    ) {
-                        coil.compose.AsyncImage(
-                            model = screenshot,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(48.dp))
-        HorizontalDivider(color = Color(0xFF30363D))
-        Spacer(Modifier.height(24.dp))
-        
-        Text("Information", color = Color.White, fontSize = (16 * uiScale).sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(16.dp))
-        
-        InfoRowItem("Version", extension.version, uiScale)
-        InfoRowItem("Identifier", extension.id, uiScale)
-        InfoRowItem("Repository", "GitHub", uiScale)
-    }
-}
-
-@Composable
-fun NpmPackageItem(pkg: com.kodrix.zohaib.viewmodel.NpmPackage, uiScale: Float, onInstall: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Box(
-            modifier = Modifier
-                .size((40 * uiScale).dp)
-                .background(Color(0xFF161B22), androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
-                .border(1.dp, Color(0xFF30363D), shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Default.Layers, null, tint = Color(0xFFE3B341), modifier = Modifier.size((20 * uiScale).dp))
-        }
-        
-        Spacer(modifier = Modifier.width(16.dp))
-        
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(pkg.name, color = Color(0xFF58A6FF), fontSize = (14 * uiScale).sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Text("v${pkg.version} • By ${pkg.author}", color = Color.Gray, fontSize = (11 * uiScale).sp)
-                }
-                Button(
-                    onClick = onInstall,
-                    modifier = Modifier.height((28 * uiScale).dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238636)),
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(4.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp)
-                ) {
-                    Text("Install", fontSize = (11 * uiScale).sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(pkg.description, color = Color.Gray, fontSize = (12 * uiScale).sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
-    }
-    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), color = Color(0xFF30363D).copy(alpha = 0.5f))
-}
-
-@Composable
-fun NotificationBellButton(viewModel: TerminalViewModel) {
-    val notifications by viewModel.binaryManager.notificationsList.collectAsState()
-    var expanded by remember { mutableStateOf(false) }
-    val hasOngoing = notifications.any { it.isOngoing }
-    val uiScale by viewModel.uiScale.collectAsState()
-
-    Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
-        Box(modifier = Modifier.wrapContentSize()) {
-            IconButton(
-                onClick = { expanded = !expanded },
-                modifier = Modifier.size((28 * uiScale).dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Notifications,
-                    contentDescription = "Notifications",
-                    tint = if (hasOngoing) Color(0xFF58A6FF) else Color(0xFF8B949E),
-                    modifier = Modifier.size((18 * uiScale).dp)
-                )
-            }
-            if (hasOngoing || notifications.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .size((8 * uiScale).dp)
-                        .background(
-                            color = if (hasOngoing) Color(0xFF238636) else Color(0xFFD29922),
-                            shape = RoundedCornerShape(50)
-                        )
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-2 * uiScale).dp, y = (2 * uiScale).dp)
-                )
-            }
-        }
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier
-                .background(Color(0xFF161B22))
-                .width((300 * uiScale).dp)
-                .border(1.dp, Color(0xFF30363D), RoundedCornerShape(8.dp))
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Installer Logs",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (13 * uiScale).sp
-                )
-                if (notifications.isNotEmpty()) {
-                    Text(
-                        text = "Clear All",
-                        color = Color(0xFF58A6FF),
-                        fontSize = (11 * uiScale).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable {
-                            viewModel.binaryManager.clearNotifications()
-                        }
-                    )
-                }
-            }
-
-            HorizontalDivider(color = Color(0xFF30363D))
-
-            if (notifications.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "No notifications",
-                        color = Color.Gray,
-                        fontSize = (12 * uiScale).sp
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = (250 * uiScale).dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        notifications.forEach { notif ->
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = if (notif.isOngoing) {
-                                            Icons.Default.Download
-                                        } else if (notif.title.contains("Failed", ignoreCase = true)) {
-                                            Icons.Default.Error
-                                        } else {
-                                            Icons.Default.CheckCircle
-                                        },
-                                        contentDescription = null,
-                                        tint = if (notif.isOngoing) {
-                                            Color(0xFF58A6FF)
-                                        } else if (notif.title.contains("Failed", ignoreCase = true)) {
-                                            Color(0xFFF85149)
-                                        } else {
-                                            Color(0xFF3FB950)
-                                        },
-                                        modifier = Modifier.size((14 * uiScale).dp)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = notif.title,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = (12 * uiScale).sp,
-                                        maxLines = 1,
-                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = notif.text,
-                                    color = Color.LightGray,
-                                    fontSize = (11 * uiScale).sp,
-                                    modifier = Modifier.padding(start = (22 * uiScale).dp)
-                                )
-
-                                if (notif.isOngoing && notif.progress != null) {
-                                    Spacer(Modifier.height(6.dp))
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = (22 * uiScale).dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        LinearProgressIndicator(
-                                            progress = { notif.progress ?: 0f },
-                                            color = Color(0xFF58A6FF),
-                                            trackColor = Color(0xFF30363D),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height((4 * uiScale).dp)
-                                                .clip(RoundedCornerShape(2.dp))
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = "${(notif.progress * 100).toInt()}%",
-                                            color = Color.Gray,
-                                            fontSize = (10 * uiScale).sp,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                HorizontalDivider(color = Color(0xFF30363D).copy(alpha = 0.5f))
-                            }
-                        }
-                    }
-                }
-            }
+            if (entries.any { !it.isOngoing }) TextButton(onClick = { viewModel.binaryManager.clearNotifications() }) { Text("Clear", color = Palette.Muted) }
         }
     }
 }

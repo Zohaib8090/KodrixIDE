@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -13,291 +12,212 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kodrix.zohaib.viewmodel.TerminalViewModel
 import com.kodrix.zohaib.viewmodel.GitChange
 import com.kodrix.zohaib.viewmodel.GitCommit
+import com.kodrix.zohaib.viewmodel.TerminalViewModel
+import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SourceControlContent(viewModel: TerminalViewModel) {
-    val gitBranch by viewModel.gitBranch.collectAsState()
-    val gitChanges by viewModel.gitChanges.collectAsState()
-    val gitLog by viewModel.gitLog.collectAsState()
-    val gitBranches by viewModel.gitBranches.collectAsState()
-    val gitRemoteUrl by viewModel.gitRemoteUrl.collectAsState()
-    val githubUser by viewModel.githubUser.collectAsState()
-    val uiScale by viewModel.uiScale.collectAsState()
-    val activeProject by viewModel.activeProject.collectAsState()
-    
-    var commitMessage by remember { mutableStateOf("") }
-    var showBranchDialog by remember { mutableStateOf(false) }
-    
-    var stagedExpanded by remember { mutableStateOf(true) }
-    var changesExpanded by remember { mutableStateOf(true) }
-    var timelineExpanded by remember { mutableStateOf(true) }
+    val project by viewModel.activeProject.collectAsState()
+    val isRepository by viewModel.isGitRepository.collectAsState()
+    val branch by viewModel.gitBranch.collectAsState()
+    val changes by viewModel.gitChanges.collectAsState()
+    val log by viewModel.gitLog.collectAsState()
+    val remote by viewModel.gitRemoteUrl.collectAsState()
+    val busy by viewModel.gitBusy.collectAsState()
+    var message by remember { mutableStateOf("") }
+    var choosingBranch by remember { mutableStateOf(false) }
+    var discarding by remember { mutableStateOf<GitChange?>(null) }
+    val staged = changes.filter { it.isStaged }
+    val unstaged = changes.filter { !it.isStaged }
 
-    val staged = gitChanges.filter { it.isStaged }
-    val unstaged = gitChanges.filter { !it.isStaged }
+    Column(Modifier.fillMaxSize()) {
+        PanelHeader("Source control") {
+            if (project != null && isRepository) {
+                if (remote != null) {
+                    PanelAction(Icons.Default.ArrowDownward, "Pull", enabled = busy == null) { viewModel.gitPull() }
+                    PanelAction(Icons.Default.ArrowUpward, "Push", enabled = busy == null) { viewModel.gitPush() }
+                }
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    PanelAction(Icons.Default.MoreVert, "More") { menu = true }
+                    DropdownMenu(menu, { menu = false }, Modifier.background(Palette.Panel)) {
+                        MenuRow("Refresh", Icons.Default.Refresh) { menu = false; viewModel.refreshGitStatus() }
+                        if (remote != null) MenuRow("Fetch", Icons.Default.CloudDownload) { menu = false; viewModel.gitFetch() }
+                        if (unstaged.isNotEmpty()) MenuRow("Stage everything", Icons.Default.Add) { menu = false; viewModel.gitStageAll() }
+                    }
+                }
+            }
+        }
+        if (busy != null) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Palette.Accent, trackColor = Color.Transparent)
 
-    if (showBranchDialog) {
-        AlertDialog(
-            onDismissRequest = { showBranchDialog = false },
-            title = { Text("Switch Branch", color = Color.White) },
-            text = {
-                LazyColumn {
-                    items(gitBranches) { branch ->
+        LazyColumn(Modifier.weight(1f)) {
+            item(key = "account") { AccountRow(viewModel) }
+            when {
+                project == null -> item { EmptyNote("Open a project to see its changes.") }
+                !isRepository -> item {
+                    EmptyNote("$project is not a Git repository yet. Create one to keep a history of your changes.", "Create repository") { viewModel.gitInit() }
+                }
+                else -> {
+                    item(key = "branch") {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { 
-                                    viewModel.gitCheckout(branch)
-                                    showBranchDialog = false
-                                }
-                                .padding(12.dp),
+                            Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable { choosingBranch = true }.padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Default.AccountTree, null, 
-                                tint = if (branch == gitBranch) Color(0xFF58A6FF) else Color.Gray,
-                                modifier = Modifier.size((16 * uiScale).dp)
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(branch, color = if (branch == gitBranch) Color.White else Color.Gray, fontSize = (14 * uiScale).sp)
+                            Icon(Icons.Default.AccountTree, null, tint = Palette.Muted, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(branch, color = Palette.Text, fontSize = 14.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    remote?.removePrefix("https://")?.substringAfter('@')?.removeSuffix(".git") ?: "No remote",
+                                    color = Palette.Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(Icons.Default.UnfoldMore, "Switch branch", tint = Palette.Muted, modifier = Modifier.size(18.dp))
                         }
                     }
+                    item(key = "commit") {
+                        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                            PanelField(message, { message = it }, "What did you change?", singleLine = false, keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
+                            Spacer(Modifier.height(8.dp))
+                            PrimaryButton(
+                                if (staged.isEmpty()) "Commit everything" else "Commit ${staged.size} staged",
+                                Modifier.fillMaxWidth(), enabled = message.isNotBlank() && changes.isNotEmpty() && busy == null
+                            ) { viewModel.gitCommit(message.trim()) { message = "" } }
+                        }
+                    }
+                    if (changes.isEmpty()) item { EmptyNote("No changes since the last commit.") }
+                    if (staged.isNotEmpty()) {
+                        item(key = "staged") { SectionTitle("Staged", staged.size) }
+                        items(staged, key = { "s:" + it.path }) { change ->
+                            ChangeRow(change, viewModel) { PanelAction(Icons.Default.Remove, "Unstage ${change.path}") { viewModel.gitUnstage(change.path) } }
+                        }
+                    }
+                    if (unstaged.isNotEmpty()) {
+                        item(key = "changes") { SectionTitle("Changes", unstaged.size) }
+                        items(unstaged, key = { "u:" + it.path }) { change ->
+                            ChangeRow(change, viewModel) {
+                                PanelAction(Icons.Default.Undo, "Discard ${change.path}") { discarding = change }
+                                PanelAction(Icons.Default.Add, "Stage ${change.path}") { viewModel.gitStage(change.path) }
+                            }
+                        }
+                    }
+                    if (log.isNotEmpty()) {
+                        item(key = "history") { SectionTitle("History", null) }
+                        items(log, key = { "c:" + it.hash }) { CommitRow(it) }
+                    }
                 }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { showBranchDialog = false }) { Text("Cancel") } },
-            containerColor = Color(0xFF161B22)
-        )
+            }
+        }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(Color(0xFF161B22))) {
-        // Header
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("SOURCE CONTROL", color = Color(0xFF8B949E), fontSize = (11 * uiScale).sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Icon(Icons.Default.MoreHoriz, null, tint = Color.Gray, modifier = Modifier.size((16 * uiScale).dp))
-        }
+    if (choosingBranch) BranchDialog(viewModel, branch) { choosingBranch = false }
+    discarding?.let { change ->
+        ConfirmDialog(
+            "Discard ${change.path.substringAfterLast('/')}?",
+            if (change.status == "?") "This file is not in Git yet, so discarding deletes it." else "The file goes back to how it was in the last commit. Your changes to it are lost.",
+            "Discard", onConfirm = { viewModel.gitDiscard(change); discarding = null }, onDismiss = { discarding = null }
+        )
+    }
+}
 
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            // GitHub Account
-            item {
+@Composable
+private fun AccountRow(viewModel: TerminalViewModel) {
+    val user by viewModel.githubUser.collectAsState()
+    var leaving by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.AccountCircle, null, tint = if (user != null) Palette.GreenText else Palette.Muted, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(user ?: "GitHub", color = Palette.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (user == null) PrimaryButton("Sign in") { viewModel.loginGithub() } else PlainButton("Sign out") { leaving = true }
+    }
+    HorizontalDivider(color = Palette.Line)
+    if (leaving) {
+        ConfirmDialog(
+            "Sign out of GitHub?", "Kodrix forgets the account on this device. Your repositories stay as they are.", "Sign out",
+            onConfirm = { viewModel.logoutGithub(); leaving = false }, onDismiss = { leaving = false }
+        )
+    }
+}
+
+@Composable
+fun SectionTitle(title: String, count: Int?) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title.uppercase(), color = Palette.Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        if (count != null) {
+            Spacer(Modifier.width(8.dp))
+            Text("$count", color = Palette.Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
+
+@Composable
+private fun ChangeRow(change: GitChange, viewModel: TerminalViewModel, actions: @Composable RowScope.() -> Unit) {
+    val project by viewModel.activeProject.collectAsState()
+    val (label, color) = when (change.status) {
+        "M" -> "M" to Palette.Yellow
+        "A" -> "A" to Palette.GreenText
+        "D" -> "D" to Palette.Red
+        "R" -> "R" to Palette.Accent
+        "?" -> "New" to Palette.GreenText
+        "!" -> "Conflict" to Palette.Red
+        else -> change.status to Palette.Muted
+    }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = change.status != "D") {
+            project?.let { viewModel.openFile(File(File(viewModel.projectsRoot, it), change.path)) }
+        }.padding(start = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(change.path.trimEnd('/').substringAfterLast('/'), color = Color(0xFFC9D1D9), fontSize = 13.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val folder = change.path.trimEnd('/').substringBeforeLast('/', "")
+            if (folder.isNotEmpty()) Text(folder, color = Color(0xFF6E7681), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        actions()
+    }
+}
+
+@Composable
+private fun CommitRow(commit: GitCommit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)) {
+        Text(commit.message, color = Color(0xFFC9D1D9), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text("${commit.hash}  ${commit.author}, ${commit.date}", color = Color(0xFF6E7681), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun BranchDialog(viewModel: TerminalViewModel, current: String, onDismiss: () -> Unit) {
+    val branches by viewModel.gitBranches.collectAsState()
+    var name by remember { mutableStateOf("") }
+    val valid = Regex("[A-Za-z0-9._/-]+").matches(name.trim()) && !name.startsWith("-")
+    KodrixDialog(
+        "Branches", "Create", confirmEnabled = valid && name.trim() !in branches,
+        onConfirm = { viewModel.gitCreateBranch(name.trim()); onDismiss() }, onDismiss = onDismiss, dismiss = "Close"
+    ) {
+        LazyColumn(Modifier.heightIn(max = 280.dp)) {
+            items(branches) { branch ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().background(Color(0xFF0D1117)).padding(12.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(enabled = branch != current) { viewModel.gitCheckout(branch); onDismiss() },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.AccountCircle, null, tint = Color.Gray, modifier = Modifier.size((20 * uiScale).dp))
+                    Icon(if (branch == current) Icons.Default.Check else Icons.Default.AccountTree, null, tint = if (branch == current) Palette.GreenText else Palette.Muted, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (githubUser != null) "Logged in as $githubUser" else "GitHub Account",
-                            color = Color.White, fontSize = (12 * uiScale).sp, fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (githubUser != null) "Automatic Auth Active" else "Not signed in",
-                            color = Color.Gray, fontSize = (10 * uiScale).sp
-                        )
-                    }
-                    Button(
-                        onClick = { if (githubUser != null) viewModel.logoutGithub() else viewModel.loginGithub() },
-                        colors = ButtonDefaults.buttonColors(containerColor = if (githubUser != null) Color(0xFFF85149) else Color(0xFF238636)),
-                        shape = MaterialTheme.shapes.extraSmall,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp)
-                    ) {
-                        Text(if (githubUser != null) "Logout" else "Sign In", color = Color.White, fontSize = (10 * uiScale).sp)
-                    }
-                }
-                HorizontalDivider(color = Color(0xFF30363D))
-            }
-
-            // Repositories stub
-            item {
-                SourceControlSectionHeader("REPOSITORIES", uiScale, true) {}
-                RepositoryItem(activeProject ?: "No Project", gitBranch, gitRemoteUrl, uiScale, viewModel) {
-                    showBranchDialog = true
-                }
-            }
-
-            // Commit Input
-            item {
-                Box(modifier = Modifier.padding(12.dp)) {
-                    Column {
-                        OutlinedTextField(
-                            value = commitMessage,
-                            onValueChange = { commitMessage = it },
-                            placeholder = { Text("Message (Ctrl+Enter to commit)", fontSize = (12 * uiScale).sp, color = Color.Gray) },
-                            modifier = Modifier.fillMaxWidth(),
-                            textStyle = LocalTextStyle.current.copy(fontSize = (12 * uiScale).sp, fontFamily = FontFamily.Monospace, color = Color.White),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color(0xFF30363D),
-                                unfocusedBorderColor = Color(0xFF30363D),
-                                focusedLabelColor = Color(0xFF58A6FF)
-                            )
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Button(
-                            onClick = { 
-                                if (commitMessage.isNotEmpty()) {
-                                    viewModel.gitCommit(commitMessage)
-                                    commitMessage = ""
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238636)),
-                            shape = MaterialTheme.shapes.extraSmall,
-                            contentPadding = PaddingValues(vertical = 4.dp)
-                        ) {
-                            Text("Commit", color = Color.White, fontSize = (12 * uiScale).sp)
-                        }
-                    }
-                }
-            }
-
-            // Staged Changes
-            if (staged.isNotEmpty()) {
-                item {
-                    SourceControlSectionHeader("STAGED CHANGES", uiScale, stagedExpanded, staged.size) { stagedExpanded = !stagedExpanded }
-                }
-                if (stagedExpanded) {
-                    items(staged) { change ->
-                        GitFileItem(change, uiScale, onAction = { viewModel.gitUnstage(change.path) }, actionIcon = Icons.Default.Remove)
-                    }
-                }
-            }
-
-            // Changes
-            item {
-                SourceControlSectionHeader("CHANGES", uiScale, changesExpanded, unstaged.size) { changesExpanded = !changesExpanded }
-            }
-            if (changesExpanded) {
-                items(unstaged) { change ->
-                    GitFileItem(change, uiScale, onAction = { viewModel.gitStage(change.path) }, actionIcon = Icons.Default.Add)
-                }
-            }
-
-            // Timeline
-            item {
-                SourceControlSectionHeader("TIMELINE", uiScale, timelineExpanded) { timelineExpanded = !timelineExpanded }
-            }
-            if (timelineExpanded) {
-                items(gitLog) { commit ->
-                    CommitTimelineItem(commit, uiScale)
+                    Text(branch, color = Palette.Text, fontSize = 14.sp, fontFamily = FontFamily.Monospace)
                 }
             }
         }
-    }
-}
-
-@Composable
-fun SourceControlSectionHeader(title: String, uiScale: Float, expanded: Boolean, badgeCount: Int = 0, onToggle: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onToggle() }
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            if (expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
-            null, tint = Color.Gray, modifier = Modifier.size((16 * uiScale).dp)
-        )
-        Text(title, color = Color.White, fontSize = (11 * uiScale).sp, fontWeight = FontWeight.Bold)
-        if (badgeCount > 0) {
-            Spacer(Modifier.width(8.dp))
-            Surface(color = Color(0xFF30363D), shape = CircleShape) {
-                Text(
-                    badgeCount.toString(), color = Color.White, fontSize = (9 * uiScale).sp,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun RepositoryItem(name: String, branch: String, remoteUrl: String?, uiScale: Float, viewModel: TerminalViewModel, onBranchClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onBranchClick() }
-            .background(Color(0xFF090C10))
-            .padding(horizontal = 24.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(name, color = Color(0xFF58A6FF), fontSize = (12 * uiScale).sp, fontWeight = FontWeight.SemiBold)
-            if (remoteUrl != null) {
-                Text(remoteUrl, color = Color.DarkGray, fontSize = (9 * uiScale).sp, maxLines = 1)
-            }
-        }
-        Text(branch, color = Color.Gray, fontSize = (11 * uiScale).sp, fontFamily = FontFamily.Monospace)
-        Spacer(Modifier.width(8.dp))
-        
-        IconButton(onClick = { viewModel.gitFetch() }, modifier = Modifier.size((24 * uiScale).dp)) {
-            Icon(Icons.Default.Refresh, "Fetch", tint = Color.Gray, modifier = Modifier.size((14 * uiScale).dp))
-        }
-        IconButton(onClick = { viewModel.gitPull() }, modifier = Modifier.size((24 * uiScale).dp)) {
-            Icon(Icons.Default.Download, "Pull", tint = Color.Gray, modifier = Modifier.size((14 * uiScale).dp))
-        }
-        IconButton(onClick = { viewModel.gitPush() }, modifier = Modifier.size((24 * uiScale).dp)) {
-            Icon(Icons.Default.Upload, "Push", tint = Color.Gray, modifier = Modifier.size((14 * uiScale).dp))
-        }
-    }
-}
-
-@Composable
-fun GitFileItem(change: GitChange, uiScale: Float, onAction: () -> Unit, actionIcon: androidx.compose.ui.graphics.vector.ImageVector) {
-    val statusColor = when(change.status) {
-        "M" -> Color(0xFFE3B341) // Yellow
-        "A" -> Color(0xFF3FB950) // Green
-        "D" -> Color(0xFFF85149) // Red
-        "?" -> Color(0xFF79C0FF) // Blue
-        else -> Color.Gray
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Default.InsertDriveFile, null, tint = Color.Gray, modifier = Modifier.size((14 * uiScale).dp))
-        Spacer(Modifier.width(8.dp))
-        Text(change.path, color = Color(0xFFCDD9E5), fontSize = (12 * uiScale).sp, fontFamily = FontFamily.Monospace, modifier = Modifier.weight(1f))
-        Text(change.status, color = statusColor, fontSize = (10 * uiScale).sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(8.dp))
-        IconButton(onClick = onAction, modifier = Modifier.size((20 * uiScale).dp)) {
-            Icon(actionIcon, null, tint = Color.Gray, modifier = Modifier.size((12 * uiScale).dp))
-        }
-    }
-}
-
-@Composable
-fun CommitTimelineItem(commit: GitCommit, uiScale: Float) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(20.dp)) {
-            Box(Modifier.size(8.dp).background(Color(0xFF58A6FF), CircleShape))
-            Box(Modifier.width(1.dp).height(32.dp).background(Color(0xFF30363D)))
-        }
-        Spacer(Modifier.width(8.dp))
-        Column {
-            Text(commit.message, color = Color.White, fontSize = (12 * uiScale).sp, fontWeight = FontWeight.SemiBold)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(commit.author, color = Color.Gray, fontSize = (10 * uiScale).sp)
-                Spacer(Modifier.width(8.dp))
-                Text(commit.date, color = Color.DarkGray, fontSize = (10 * uiScale).sp)
-            }
-        }
+        PanelField(name, { name = it }, "new-branch")
     }
 }

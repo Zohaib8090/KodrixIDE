@@ -64,7 +64,7 @@ jobs:
             echo "::error title=The emulator did not start::${log//$'\n'/'%0A'}"
             exit 1
           fi
-          adb install -g "$(find androidApp/build -name '*x86_64*.apk' | head -n1)"
+          adb install -t -g "$(find androidApp/build -name '*x86_64*.apk' | head -n1)"
 
       - name: Open every screen
         run: KODRIX_SHOTS=screens tools/ci/steps.sh tools/device-tests/screens.py

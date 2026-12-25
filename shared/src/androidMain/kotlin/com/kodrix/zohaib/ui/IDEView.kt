@@ -137,12 +137,13 @@ private fun EditorArea(viewModel: TerminalViewModel, browserOpen: Boolean) {
         val room = maxHeight
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(40.dp).background(Palette.Panel).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(project ?: "Kodrix", color = Palette.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (project != null && isRepository) {
-                    Spacer(Modifier.width(10.dp))
-                    Text(branch, color = Palette.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(project ?: "Kodrix", color = Palette.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (project != null && isRepository) {
+                        Spacer(Modifier.width(10.dp))
+                        Text(branch, color = Palette.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    }
                 }
-                Spacer(Modifier.weight(0.01f))
                 InstallsButton(viewModel)
             }
             HorizontalDivider(color = Palette.Line)

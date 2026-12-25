@@ -79,18 +79,18 @@ def side(label, name, wait=1.5):
 
 
 def open_file():
-    tap("Explorer", wait=1)
-    if not find("main.js", timeout=3):
-        n = find("Refresh", timeout=2)
-        if n:
-            tap_at(*n.center, wait=2)
+    open_panel("Explorer", "New file")
+    if not find("main.js", timeout=2):
+        tap("More")
+        tap("Refresh", wait=2)
     shot("04-explorer")
-    tap("main.js", wait=3)
+    tap("main.js", last=True, wait=3)
     shot("05-file-open")
 
 
 def file_menu():
-    n = find("main.js", timeout=3)
+    open_panel("Explorer", "New file")
+    n = find("main.js", timeout=3, last=True)
     row = [m for m in dump() if m.box[0] > n.box[2] - 5 and abs(m.center[1] - n.center[1]) < 30 and m.package == PKG]
     if row:
         tap_at(*row[0].center)
@@ -122,12 +122,14 @@ def main():
             time.sleep(1)
             shot(f"17-settings-{i}")
     r.step("rest of settings", settings_rest)
-    r.step("back closes the panel", lambda: key("BACK", 1.5) or shot("18-editor"))
+    r.step("back closes the panel", lambda: hide_keyboard() or key("BACK", 1.5) or shot("18-editor"))
     r.step("browser", side("Browser", "15-browser", 3))
     r.step("browser closes", lambda: tap("Close browser", wait=1) and None)
-    r.step("terminal", side("Terminal", "19-terminal", 5))
+    r.step("terminal", lambda: open_terminal() or hide_keyboard() or shot("19-terminal"))
     for tab, name in (("Problems", "20-problems"), ("Console", "21-console"), ("Ports", "22-ports"), ("App log", "23-log")):
         r.step(tab.lower(), side(tab, name))
+        if tab == "Console":  # the last tabs are off to the side
+            sh("input swipe 900 " + str(find("Console").center[1]) + " 300 " + str(find("Console").center[1]) + " 300")
     print("\n".join(sorted({n.text or n.desc for n in dump()} - {""})))
     return r.finish()
 

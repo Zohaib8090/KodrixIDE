@@ -21,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -68,7 +69,8 @@ fun BrowserView(viewModel: TerminalViewModel) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var desktop by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
-    var visited by remember { mutableStateOf(false) }
+    /** The first page to load; there is no web view before that. */
+    var page by remember { mutableStateOf(wanted) }
     var menu by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val context = LocalContext.current
@@ -87,8 +89,9 @@ fun BrowserView(viewModel: TerminalViewModel) {
     }
 
     LaunchedEffect(wanted) {
+        if (wanted.isEmpty()) return@LaunchedEffect
         address = wanted
-        webView?.let { if (wanted.isNotEmpty() && it.url != wanted) it.loadUrl(wanted) }
+        if (webView == null) page = wanted else if (webView?.url != wanted) webView?.loadUrl(wanted)
     }
 
     Column(Modifier.fillMaxSize().background(Palette.Background)) {
@@ -100,7 +103,11 @@ fun BrowserView(viewModel: TerminalViewModel) {
                 textStyle = TextStyle(color = Palette.Text, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
                 cursorBrush = SolidColor(Palette.Accent),
                 keyboardOptions = KeyboardOptions(autoCorrect = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { focus.clearFocus(); webView?.loadUrl(addressToLoad(address)) }),
+                keyboardActions = KeyboardActions(onGo = {
+                    focus.clearFocus()
+                    val url = addressToLoad(address)
+                    if (webView == null) page = url else webView?.loadUrl(url)
+                }),
                 decorationBox = { inner ->
                     if (address.isEmpty()) Text("Address or port", color = Palette.Muted, fontSize = 13.sp)
                     inner()
@@ -129,85 +136,86 @@ fun BrowserView(viewModel: TerminalViewModel) {
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = Palette.Accent, trackColor = Palette.Line)
         else HorizontalDivider(thickness = 2.dp, color = Palette.Panel)
 
-        if (wanted.isEmpty() && !visited) {
+        if (page.isEmpty()) {
             EmptyNote("Type a web address, or just a port number for a server running in the terminal.")
+        } else {
+            AndroidView(
+                factory = { viewContext ->
+                    WebView(viewContext).apply {
+                        webView = this
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            // Pages come from the network here; HTML files have their own preview.
+                            allowFileAccess = false
+                            setSupportZoom(true)
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                        }
+                        WebView.setWebContentsDebuggingEnabled(viewContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                if (request.url.scheme in setOf("http", "https", "about", "data", "blob")) return false
+                                viewModel.addConsoleLine(2, "Blocked a link to ${request.url.scheme}:")
+                                return true
+                            }
+
+                            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                                loading = true
+                                address = url
+                            }
+
+                            override fun onPageFinished(view: WebView, url: String) { loading = false }
+
+                            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                viewModel.addConsoleLine(1, "${request.url}: ${error.description}")
+                            }
+                        }
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                                val level = when (message.messageLevel()) {
+                                    ConsoleMessage.MessageLevel.ERROR -> 1
+                                    ConsoleMessage.MessageLevel.WARNING -> 2
+                                    else -> 3
+                                }
+                                val source = message.sourceId()?.substringAfterLast('/').orEmpty()
+                                viewModel.addConsoleLine(level, message.message() + if (level == 1 && source.isNotEmpty()) "  ($source:${message.lineNumber()})" else "")
+                                return true
+                            }
+
+                            override fun onPermissionRequest(request: PermissionRequest) {
+                                val missing = request.resources.mapNotNull(::androidPermission).filterNot { allowed(context, it) }
+                                if (missing.isEmpty()) answer(context, request) else {
+                                    pageRequest?.deny()
+                                    pageRequest = request
+                                    permissions.launch(missing.toTypedArray())
+                                }
+                            }
+
+                            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                                pickFiles?.onReceiveValue(null)
+                                pickFiles = callback
+                                filePicker.launch("*/*")
+                                return true
+                            }
+                        }
+                        loadUrl(page)
+                    }
+                },
+                onRelease = {
+                    webView = null
+                    it.stopLoading()
+                    it.destroy()
+                },
+                // A web view draws outside its place while it loads.
+                modifier = Modifier.fillMaxSize().clipToBounds()
+            )
         }
-        AndroidView(
-            factory = { viewContext ->
-                WebView(viewContext).apply {
-                    webView = this
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        // Pages come from the network here; HTML files have their own preview.
-                        allowFileAccess = false
-                        setSupportZoom(true)
-                        builtInZoomControls = true
-                        displayZoomControls = false
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                    }
-                    WebView.setWebContentsDebuggingEnabled(viewContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            if (request.url.scheme in setOf("http", "https", "about", "data", "blob")) return false
-                            viewModel.addConsoleLine(2, "Blocked a link to ${request.url.scheme}:")
-                            return true
-                        }
-
-                        override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                            loading = true
-                            visited = true
-                            address = url
-                        }
-
-                        override fun onPageFinished(view: WebView, url: String) { loading = false }
-
-                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                            viewModel.addConsoleLine(1, "${request.url}: ${error.description}")
-                        }
-                    }
-
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                            val level = when (message.messageLevel()) {
-                                ConsoleMessage.MessageLevel.ERROR -> 1
-                                ConsoleMessage.MessageLevel.WARNING -> 2
-                                else -> 3
-                            }
-                            val source = message.sourceId()?.substringAfterLast('/').orEmpty()
-                            viewModel.addConsoleLine(level, message.message() + if (level == 1 && source.isNotEmpty()) "  ($source:${message.lineNumber()})" else "")
-                            return true
-                        }
-
-                        override fun onPermissionRequest(request: PermissionRequest) {
-                            val missing = request.resources.mapNotNull(::androidPermission).filterNot { allowed(context, it) }
-                            if (missing.isEmpty()) answer(context, request) else {
-                                pageRequest?.deny()
-                                pageRequest = request
-                                permissions.launch(missing.toTypedArray())
-                            }
-                        }
-
-                        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-                            pickFiles?.onReceiveValue(null)
-                            pickFiles = callback
-                            filePicker.launch("*/*")
-                            return true
-                        }
-                    }
-                    if (wanted.isNotEmpty()) loadUrl(wanted)
-                }
-            },
-            onRelease = {
-                webView = null
-                it.stopLoading()
-                it.destroy()
-            },
-            modifier = Modifier.fillMaxSize()
-        )
     }
 }
 

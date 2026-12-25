@@ -37,11 +37,13 @@ def screen_size():
 
 
 def close_panel():
-    key("BACK", 1)
+    hide_keyboard()
+    if find("Close panel", timeout=0.5):
+        key("BACK", 1)
 
 
 def new_project():
-    tap("Projects")
+    open_panel("Projects", "New project")
     tap("New project")
     tap("my-project")
     type_text("tour")
@@ -94,13 +96,13 @@ def autocomplete():
 def problems():
     key("ENTER")
     type_text("let a = 1;", wait=6)
-    key("BACK")
-    tap("Terminal", wait=2)
+    hide_keyboard()
+    open_terminal()
+    hide_keyboard()
     tap("Problems", wait=2)
     expect(find("redeclare", contains=True, timeout=20), "the doubled variable is not reported")
     shot("33-problems")
-    tap("Terminal", wait=1)
-    tap("Undo", wait=1)
+    tap("Save", wait=2)
 
 
 def type_in_terminal(command, wait):
@@ -111,11 +113,7 @@ def type_in_terminal(command, wait):
 def terminal():
     app(f"mkdir -p {PROJECT} && echo '{{\"name\":\"tour\",\"scripts\":{{\"say\":\"node say.js\"}}}}' > {PROJECT}/package.json")
     app(f"echo 'console.log(process.argv.slice(2).join())' > {PROJECT}/say.js")
-    tap("Terminal", wait=4)
-    if not find("ESC", timeout=1):
-        tap("Terminal", last=True, wait=2)
-    esc = find("ESC")
-    tap_at(esc.center[0] + 300, esc.center[1] - 200, wait=2)
+    open_terminal()
     type_in_terminal("node -p 40+2 > node.txt", 6)
     expect(read("node.txt").strip() == "42", f"node answered {read('node.txt')!r}")
     type_in_terminal("npm run say -- one 'two words' > npm.txt", 15)
@@ -123,23 +121,23 @@ def terminal():
     type_in_terminal("git --version > git.txt", 4)
     expect("git version" in read("git.txt"), f"git answered {read('git.txt')!r}")
     shot("34-terminal")
-    key("BACK")
+    hide_keyboard()
 
 
 def run_panel():
-    tap("Run", wait=2)
+    open_panel("Run", "Stop what is running")
     shot("35-run")
     tap("say", contains=True, wait=8)
     shot("36-run-output")
 
 
 def git():
-    tap("Source Control", wait=2)
+    open_panel("Source Control", "GitHub")
     shot("37-git-none")
     tap("Create", contains=True, last=True, wait=3)
     tap("What did you change?")
     type_text("First commit", wait=1)
-    key("BACK", 1) if not find("Commit everything", timeout=2) else None
+    hide_keyboard()
     tap("Commit everything", wait=4)
     expect("First commit" in read(".git/logs/HEAD"), "nothing was committed")
     app(f"echo more >> {PROJECT}/say.js")
@@ -153,7 +151,8 @@ def git():
 
 
 def clone():
-    tap("Projects")
+    hide_keyboard()
+    open_panel("Projects", "Clone a repository")
     tap("Clone a repository")
     tap("https://github.com/user/repo")
     type_text("https://github.com/octocat/Hello-World")
@@ -161,19 +160,16 @@ def clone():
     wait_until(lambda: "README" in app("ls files/projects/Hello-World 2>/dev/null"), 60, "the clone did not arrive")
     time.sleep(2)
     shot("39-cloned")
-    tap("Projects") if not find("Options for tour", timeout=1) else None
-    tap("tour", wait=2)
+    open_panel("Projects", "Options for tour")
+    tap("tour", last=True, wait=2)
 
 
 def browser():
     app(f"echo 'require(\"http\").createServer((q,s)=>s.end(\"<h1>Served here</h1><script>console.log(\\\"from the page\\\")</script>\")).listen(3000)' > {PROJECT}/server.js")
     close_panel()
-    if not find("ESC", timeout=1):
-        tap("Terminal", wait=3)
-    esc = find("ESC")
-    tap_at(esc.center[0] + 300, esc.center[1] - 200, wait=2)
+    open_terminal()
     type_in_terminal("node server.js &", 5)
-    key("BACK")
+    hide_keyboard()
     tap("Browser", wait=2)
     tap("Address or port")
     type_text("3000")
@@ -186,7 +182,8 @@ def browser():
 
 
 def unsaved_text_survives():
-    tap("Explorer", wait=1.5)
+    hide_keyboard()
+    open_panel("Explorer", "New file")
     tap("main.js", last=True, wait=2)
     w, h = screen_size()
     tap_at(w // 2, h // 4, wait=2)
@@ -203,6 +200,7 @@ def unsaved_text_survives():
 
 
 def closing_asks():
+    hide_keyboard()
     tap("Close main.js", wait=1)
     expect(find("Don't save"), "closing did not ask about unsaved changes")
     shot("42-unsaved")
@@ -212,10 +210,10 @@ def closing_asks():
 
 def language():
     """Installs a small language with its language server and runs it."""
-    tap("Marketplace", wait=4)
+    open_panel("Marketplace", "npm packages", 4)
     tap("Search languages", contains=True)
     type_text("lua", wait=6)
-    key("BACK", 1)
+    hide_keyboard()
     shot("43-lua")
     tap("Install", wait=2)
     if find("With autocomplete", timeout=2):
@@ -230,7 +228,7 @@ def main():
     if not find("Explorer", timeout=5):
         r.step("first start", first_start)
         r.step("welcome", leave_welcome)
-    if "ESC" in [n.text for n in dump()]:
+    if find("Hide panel", timeout=1):
         tap("Hide panel")
     for step in (new_project, edit_and_save, undo, autocomplete, problems, terminal, run_panel, git, clone, browser,
                  unsaved_text_survives, closing_asks, language):

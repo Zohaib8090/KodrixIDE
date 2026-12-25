@@ -45,6 +45,17 @@ class Node:
 
 
 def dump():
+    """What is on screen. A slow emulator's own complaints about other apps are waved away."""
+    nodes = read_screen()
+    if any("isn't responding" in n.text and "Kodrix" not in n.text for n in nodes):
+        button = next((n for n in nodes if n.text == "Wait"), None)
+        if button:
+            tap_at(*button.center, wait=2)
+            return read_screen()
+    return nodes
+
+
+def read_screen():
     for _ in range(4):
         out = sh("uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml; rm -f /sdcard/ui.xml")
         start = out.find("<?xml")
@@ -95,6 +106,30 @@ def type_text(text, wait=0.5):
 def key(code, wait=0.5):
     sh(f"input keyevent {code}")
     time.sleep(wait)
+
+
+def hide_keyboard():
+    """Back closes the keyboard, but without one it would leave the app."""
+    if "mInputShown=true" in sh("dumpsys input_method"):
+        key("BACK", 1)
+
+
+def open_panel(label, inside, wait=1.5):
+    """Opens a side panel. Pressing the button of an open one would close it."""
+    if not find(inside, contains=True, timeout=0.5):
+        tap(label, wait=wait)
+    if not find(inside, contains=True, timeout=5):
+        raise AssertionError(f"{label} did not open")
+
+
+def open_terminal():
+    if not find("Hide panel", timeout=0.5):
+        tap("Terminal", wait=2)
+    tap("Terminal", last=True, wait=2)
+    esc = find("ESC", timeout=20)
+    if esc is None:
+        raise AssertionError("the terminal has no keys")
+    tap_at(esc.center[0] + 300, esc.center[1] - 200, wait=2)
 
 
 def shot(name):

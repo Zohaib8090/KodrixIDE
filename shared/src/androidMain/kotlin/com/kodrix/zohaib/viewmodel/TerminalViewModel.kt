@@ -1036,7 +1036,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             return
         }
         showBottomTab(BottomTab.TERMINAL)
-        terminal.sendInput("cd ${ProjectFiles.shellQuote(folder.path)} && $command\r")
+        terminal.sendInput("cd ${shellPath(folder.path)} && $command\r")
     }
 
     /** Ctrl+C in the active terminal. */
@@ -1091,7 +1091,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         _activeProject.value = name
         prefs.edit().putString("active_project", name).apply()
         refreshFileTree(projDir)
-        _instances.value.forEach { it.sendInput("cd ${ProjectFiles.shellQuote(projDir.path)}\r") }
+        _instances.value.forEach { it.sendInput("cd ${shellPath(projDir.path)}\r") }
         _activeTabIndices.value.values.mapNotNull { _openTabs.value.getOrNull(it) }
             .forEach { languageServers.open(it.file, it.text.text) }
         refreshGitStatus()
@@ -1384,7 +1384,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             languageServers.stopAll()
             _fileTree.value = emptyMap()
             // A shell whose folder is gone can't run anything.
-            _instances.value.forEach { it.sendInput("cd ${ProjectFiles.shellQuote(projectsRoot.path)}\r") }
+            _instances.value.forEach { it.sendInput("cd ${shellPath(projectsRoot.path)}\r") }
         }
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -1579,10 +1579,16 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** A path as typed in the terminal: short from the home folder, so the line fits a phone. */
+    private fun shellPath(path: String): String {
+        val home = getApplication<Application>().filesDir.absolutePath + "/"
+        return if (path.startsWith(home)) "~/" + ProjectFiles.shellQuote(path.removePrefix(home)) else ProjectFiles.shellQuote(path)
+    }
+
     fun openInTerminal(file: java.io.File) {
         val dir = if (file.isDirectory) file else file.parentFile ?: return
         showBottomTab(BottomTab.TERMINAL)
-        _instances.value.getOrNull(_activeInstanceIndex.value)?.sendInput("cd ${ProjectFiles.shellQuote(dir.path)}\r")
+        _instances.value.getOrNull(_activeInstanceIndex.value)?.sendInput("cd ${shellPath(dir.path)}\r")
     }
 
     init {

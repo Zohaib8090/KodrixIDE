@@ -37,11 +37,10 @@ def old_app(apk):
 
 
 def project_is_there():
-    tap("Projects")
-    tap("kept", wait=2)
-    if not find("kept.txt", timeout=3):
-        tap("Explorer", wait=2)
-    tap("kept.txt", wait=3)
+    open_panel("Projects", "Options for kept")
+    tap("kept", last=True, wait=2)
+    open_panel("Explorer", "New file")
+    tap("kept.txt", last=True, wait=3)
     if not find("kept from the old version", contains=True):
         raise AssertionError("the file does not show its text")
     shot("3-project-kept")
@@ -49,17 +48,17 @@ def project_is_there():
 
 def terminal_works():
     """The terminal's text can't be read from outside, so a command leaves its answer in a file."""
-    tap("Terminal", wait=6)
-    size = sh("wm size").split()[-1].split("x")
-    tap_at(int(size[0]) // 2, int(size[1]) - 420)
+    open_terminal()
+    time.sleep(5)
     type_text("node -p 40+2 > answer.txt; git --version >> answer.txt")
     key("ENTER", 8)
     shot("4-terminal")
-    key("BACK")
-    tap("Explorer", wait=1)
+    hide_keyboard()
+    open_panel("Explorer", "New file")
     if not find("answer.txt", timeout=2):
+        tap("More")
         tap("Refresh", wait=2)
-    tap("answer.txt", wait=3)
+    tap("answer.txt", last=True, wait=3)
     shot("5-answer")
     node = find("git version", contains=True)
     if node is None or "42" not in node.text:

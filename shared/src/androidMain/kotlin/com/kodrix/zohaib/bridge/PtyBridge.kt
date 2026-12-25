@@ -649,6 +649,7 @@ class PtyBridge {
             export HOME="$filesDir"
             export TMPDIR="$tmpDir"
             export PREFIX="$usrDir"
+            PS1='${'$'}{PWD##*/} ${'$'} '
 
             # ── Safe Mode / Emergency Rollback ────────────────────────────────
             # If the safe_mode flag file exists, route PATH to the static bundled-only
@@ -656,7 +657,7 @@ class PtyBridge {
             # This lets the user recover from a broken runtime without losing terminal access.
             if [ -f "$filesDir/safe_mode" ]; then
                 export PATH="$filesDir/usr/bin_safe:/system/bin:/system/xbin"
-                echo "⚠️  Safe Mode active — using bundled runtimes only. Disable in Settings → Environment."
+                echo "Safe mode is on: only the built-in tools are used. Turn it off in Settings, under Terminal."
             else
                 export PATH="$usrBinDir:/system/bin:/system/xbin"
             fi

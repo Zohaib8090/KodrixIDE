@@ -34,7 +34,7 @@ fun SettingsContent(viewModel: TerminalViewModel) {
     Column(Modifier.fillMaxSize()) {
         PanelHeader("Settings")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Section("Appearance")
+            Section("Appearance", first = true)
             StepperRow("Terminal text", "$terminalSize", { viewModel.updateFontSize(-1) }, { viewModel.updateFontSize(1) })
             StepperRow("Editor text", "$editorSize", { viewModel.updateEditorFontSize(-1) }, { viewModel.updateEditorFontSize(1) })
             StepperRow("App size", "${(zoom * 100).roundToInt()}%", { viewModel.updateUIScale(-0.05f) }, { viewModel.updateUIScale(0.05f) })
@@ -99,8 +99,8 @@ private fun BetaSettings(viewModel: TerminalViewModel) {
 }
 
 @Composable
-private fun Section(title: String) {
-    HorizontalDivider(Modifier.padding(top = 8.dp), color = Palette.Line)
+private fun Section(title: String, first: Boolean = false) {
+    if (!first) HorizontalDivider(Modifier.padding(top = 8.dp), color = Palette.Line)
     Text(title, color = Palette.Muted, fontSize = 12.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
 }
 

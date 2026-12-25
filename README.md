@@ -18,7 +18,7 @@
 
 *Built by [@Zohaib8090](https://github.com/Zohaib8090) — 17 years old, Karachi, Pakistan*
 
-[Website](https://kodrixide.duckdns.org) · [Download APK](https://github.com/Zohaib8090/KodrixIDE/releases) · [Report Bug](https://github.com/Zohaib8090/KodrixIDE/issues) · [Request Feature](https://github.com/Zohaib8090/KodrixIDE/discussions)
+[Website](https://kodrixide.zohaibbaig.com) · [Download APK](https://github.com/Zohaib8090/KodrixIDE/releases) · [Report Bug](https://github.com/Zohaib8090/KodrixIDE/issues) · [Request Feature](https://github.com/Zohaib8090/KodrixIDE/discussions)
 
 </div>
 

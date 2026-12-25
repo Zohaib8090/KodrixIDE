@@ -64,10 +64,14 @@ jobs:
             echo "::error title=The emulator did not start::${log//$'\n'/'%0A'}"
             exit 1
           fi
-          adb install -g "$(find androidApp/build -name '*x86_64*.apk' | head -n1)"
+          adb install -t -g "$(find androidApp/build -name '*x86_64*.apk' | head -n1)"
 
       - name: Open every screen
-        run: KODRIX_SHOTS=screens python3 tools/device-tests/screens.py
+        run: KODRIX_SHOTS=screens tools/ci/steps.sh tools/device-tests/screens.py
+
+      - name: Use the app
+        if: ${{ !cancelled() && hashFiles('tools/device-tests/features.py') != '' }}
+        run: KODRIX_SHOTS=screens tools/ci/steps.sh tools/device-tests/features.py
 
       - name: App log
         if: always()

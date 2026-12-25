@@ -14,6 +14,9 @@ interface AgentEvents {
     fun toolOutput(call: ToolCall, piece: String) {}
     fun toolFinished(call: ToolCall, ok: Boolean, output: String) {}
     fun notice(text: String) {}
+    fun used(tokens: TokenUse) {}
+    /** Every call so far has its result, so this is a good moment to save. */
+    fun settled(messages: List<ChatMessage>) {}
     /** Asks the user about one step. */
     suspend fun approve(call: ToolCall, tool: Tool, args: JsonObject, reason: String): Boolean
 }
@@ -53,6 +56,7 @@ class AgentLoop(
         for (step in 1..maxSteps) {
             makeRoom()
             val reply = ask()
+            reply.usage?.let(events::used)
             val text = reply.content?.trim().orEmpty()
             if (text.isEmpty() && reply.toolCalls.isEmpty()) {
                 if (++emptyAnswers > 2) throw ModelException(0, "The model keeps sending empty answers")
@@ -97,12 +101,15 @@ class AgentLoop(
                     history.add(ChatMessage("tool", "Not finished: the user stopped the run here.", toolCallId = c.id, name = c.name))
                 }
             }
+            events.settled(history)
             if (stuck) return End.STUCK
         }
         return End.STEP_LIMIT
     }
 
-    private fun canCheck() = context.files.root.let { ProjectChecks.detect(it).isNotEmpty() }
+    private fun canCheck() = context.projects.any { ProjectChecks.detect(it.files.root).isNotEmpty() }
+
+    private fun checksAt(args: JsonObject) = try { ProjectChecks.detect(context.at(args).files.root).map { it.command } } catch (_: ToolError) { emptyList() }
 
     private suspend fun runCall(call: ToolCall, answerWasCut: Boolean): Pair<Boolean, String> {
         val tool = byName[call.name]
@@ -115,11 +122,11 @@ class AgentLoop(
             args == null -> false to if (answerWasCut) "The call was cut off at the length limit, so nothing was done. Write the file in smaller parts: create it with the first part, then add the rest with edit_file."
                 else "The arguments are not valid JSON, so nothing was done. Send the call again."
             else -> {
-                val decision = policy.decide(mode(), tool, args, if (tool.kind == ToolKind.COMMAND) ProjectChecks.detect(context.files.root).map { it.command } else emptyList())
+                val decision = policy.decide(mode(), tool, args, if (tool.kind == ToolKind.COMMAND) checksAt(args) else emptyList())
                 if (decision is Decision.Ask && !events.approve(call, tool, args, decision.reason)) {
                     false to "The user refused this step. Don't try to get the same effect another way. Go on without it, or say what you need."
                 } else try {
-                    true to tool.execute(args, context.copyWithOutput { events.toolOutput(call, it) })
+                    true to tool.execute(args, context.withOutput { events.toolOutput(call, it) })
                 } catch (e: CancellationException) {
                     events.toolFinished(call, false, "Stopped")
                     throw e
@@ -134,16 +141,15 @@ class AgentLoop(
         return result
     }
 
-    private fun ToolContext.copyWithOutput(sink: (String) -> Unit) = ToolContext(files, commands, ask, setPlan, editorProblems, sink)
-
-    private fun system() = ChatMessage("system", AgentPrompt.build(context.files.root, mode()))
+    /** Worked out once per message: providers cache a request only as far as it is the same as the last one. */
+    private val system by lazy { ChatMessage("system", AgentPrompt.build(context.projects, context.app)) }
 
     private suspend fun ask(): ChatResponse {
         var tries = 0
         var madeRoom = false
         while (true) {
             try {
-                return client.chat(provider, model, listOf(system()) + history, definitions, events::textDelta)
+                return client.chat(provider, model, listOf(system) + history, definitions, events::textDelta)
             } catch (e: ModelException) {
                 events.textReset()
                 if (e.isContextFull && !madeRoom) {
@@ -159,7 +165,7 @@ class AgentLoop(
         }
     }
 
-    private fun used() = AgentContext.tokens(system()) + AgentContext.tokensOf(definitions) + AgentContext.tokens(history)
+    private fun used() = AgentContext.tokens(system) + AgentContext.tokensOf(definitions) + AgentContext.tokens(history)
 
     private suspend fun makeRoom() {
         val limit = (window * AgentContext.COMPACT_AT).toInt()

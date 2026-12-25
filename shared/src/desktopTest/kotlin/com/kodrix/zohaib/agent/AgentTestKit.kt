@@ -54,7 +54,8 @@ class TestProject : AgentEvents {
     val asked = mutableListOf<String>()
     val notices = mutableListOf<String>()
     var plan = emptyList<PlanStep>()
-    val context = ToolContext(files, commands, { _, options -> options.first() }, { plan = it })
+    val project = AgentProject(files, commands)
+    val context = ToolContext(project, { _, options -> options.first() }, { plan = it })
 
     fun put(path: String, text: String) = File(dir, path).run { parentFile.mkdirs(); writeText(text) }
     fun contentOf(path: String) = File(dir, path).readText()

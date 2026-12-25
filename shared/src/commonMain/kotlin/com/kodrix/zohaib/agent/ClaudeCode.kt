@@ -37,6 +37,7 @@ class ClaudeCode(private val launch: (args: List<String>, folder: File) -> Proce
             if (mode == AgentMode.FULL) add("--allow-dangerously-skip-permissions")
             turn.conversation?.let { addAll(listOf("--resume", it)) }
             turn.model?.let { addAll(listOf("--model", it)) }
+            if (turn.notes.isNotEmpty()) addAll(listOf("--append-system-prompt", turn.notes))
             turn.otherFolders.forEach { addAll(listOf("--add-dir", it.path)) }
         }
         val errors = StringBuilder()

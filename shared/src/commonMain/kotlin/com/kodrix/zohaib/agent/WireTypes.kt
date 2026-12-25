@@ -30,6 +30,7 @@ data class ChatResponse(
     val content: String?,
     val toolCalls: List<ToolCall>,
     val finishReason: String?,
+    val usage: TokenUse? = null,
 )
 
 data class ProviderInfo(
@@ -39,6 +40,8 @@ data class ProviderInfo(
     val models: List<String>,
     val enabled: Boolean,
     val supportsReasoning: Boolean,
+    /** The user may type a model name that isn't in [models]. */
+    val anyModel: Boolean = false,
 )
 
 /** Something that can answer a conversation. The app uses [AiHttpClient]; tests use a scripted one. */

@@ -25,6 +25,8 @@ class CliTurn(
     val model: String? = null,
     /** Other project folders that the user let this session use. */
     val otherFolders: List<File> = emptyList(),
+    /** What it should know about this device, added to its own instructions. */
+    val notes: String = "",
 )
 
 class CliResult(val conversation: String?, val error: String? = null, val needsSignIn: Boolean = false, val usage: TokenUse? = null)

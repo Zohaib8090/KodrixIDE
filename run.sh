@@ -6,7 +6,7 @@ manager=$(find "$sdk" -type f -name sdkmanager | sort -V | tail -n1); image="sys
 mkdir -p work; cd work
 ( yes | "$manager" --licenses >/dev/null || true; "$manager" --install "$image" emulator platform-tools >/dev/null
   echo no | "$(dirname "$manager")/avdmanager" create avd --force -n t -k "$image" -d pixel_6 >/dev/null
-  c=$(find "$HOME" -path '*t.avd/config.ini' 2>/dev/null | head -1); printf 'disk.dataPartition.size=8G\nhw.ramSize=4096\n' >> "$c"
+  c=$(find "$HOME" -path '*/t.avd/config.ini' 2>/dev/null | head -1 || true); echo "avd: $c"; printf 'disk.dataPartition.size=8G\nhw.ramSize=4096\n' >> "$c"
   nohup "$sdk/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 & ) &
 starting=$!
 # The official file, checked against npm's own hash
@@ -21,7 +21,7 @@ bt=$(ls -d "$sdk"/build-tools/* | sort -V | tail -1); jar=$(ls -d "$sdk"/platfor
 mkdir -p cls; javac -source 8 -target 8 -cp "$jar" -d cls ../app/src/test/claudeonandroid/Main.java 2>/dev/null
 "$bt/d8" --min-api 28 --lib "$jar" --output . $(find cls -name '*.class'); "$bt/aapt2" link -o a.apk --manifest ../app/AndroidManifest.xml -I "$jar"; zip -q a.apk classes.dex
 "$bt/zipalign" -f 4 a.apk b.apk; keytool -genkeypair -keystore k.jks -storepass android -alias a -dname CN=t -keyalg RSA 2>/dev/null; "$bt/apksigner" sign --ks k.jks --ks-pass pass:android b.apk
-wait $starting; timeout 120 adb wait-for-device; for _ in $(seq 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
+wait $starting; timeout 150 adb wait-for-device || { tail -30 emulator.log; df -h .; exit 1; }; for _ in $(seq 120); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break; sleep 2; done
 for _ in 1 2 3 4 5; do adb install b.apk && break; sleep 5; done
 P=test.claudeonandroid; adb shell run-as $P mkdir -p files/bin files/lib
 put(){ adb push "$1" /data/local/tmp/x >/dev/null; adb shell "cat /data/local/tmp/x | run-as $P sh -c 'cat > files/$2; chmod 700 files/$2'"; adb shell rm /data/local/tmp/x; }

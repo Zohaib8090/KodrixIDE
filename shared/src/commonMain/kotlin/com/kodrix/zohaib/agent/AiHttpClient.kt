@@ -1,14 +1,14 @@
 package com.kodrix.zohaib.agent
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.concurrent.thread
 
 /**
  * Talks to the local agent server. [restartServer] is called when the server isn't there: it shuts
@@ -39,13 +39,23 @@ class AiHttpClient(
         }
     }
 
-    private suspend fun stream(body: String, onText: (String) -> Unit): ChatResponse = coroutineScope {
+    /** Reads on a thread of its own, so that Stop returns at once even while the read is blocked. */
+    private suspend fun stream(body: String, onText: (String) -> Unit): ChatResponse {
         val conn = URL("$baseUrl/v1/chat/completions").openConnection() as HttpURLConnection
-        val work = async(Dispatchers.IO) { readStream(conn, body, onText) }
+        val answer = CompletableDeferred<ChatResponse>()
+        thread(name = "agent-model", isDaemon = true) {
+            try {
+                answer.complete(readStream(conn, body) { if (answer.isActive) onText(it) })
+            } catch (e: Throwable) {
+                answer.completeExceptionally(e)
+            }
+        }
         try {
-            work.await()
+            return answer.await()
         } catch (e: CancellationException) {
-            conn.disconnect() // unblocks the read, and tells the server to drop the request
+            answer.cancel()
+            // Tells the server to drop the request. Some versions wait for the read to end first.
+            thread(isDaemon = true) { conn.disconnect() }
             throw e
         }
     }

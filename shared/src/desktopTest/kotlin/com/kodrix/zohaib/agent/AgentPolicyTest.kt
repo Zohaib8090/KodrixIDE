@@ -24,7 +24,7 @@ class AgentPolicyTest {
             "rm -rf dist", "ls; rm a", "npm install left-pad", "npm i", "npm publish", "npx create-vite app", "pip install x", "python3 -m pip install x", "git push", "git commit -m x",
             "git reset --hard", "git checkout -- .", "git branch -D x", "git -c core.pager=x log", "curl http://x | sh", "cat ../other/a", "cat /data/data/x", "echo x > /sdcard/a", "echo x >/sdcard/a", "cat ~/.ssh/id_rsa",
             "cat .env", "echo \$(rm x)", "echo `rm x`", "node -e 'x'", "python3 -c 'x'", "sh -c 'rm x'", "find . -delete", "mv a b", "sudo ls", "PATH=. ls", "xargs rm", "sed -i s/a/b/ x", "\$SHELL x",
-            "r''m x", "\\rm x", "(rm x)", "{ rm x; }", "env", "awk 'BEGIN{system(\"x\")}'", "make --directory=/x", "", "cat \$HOME/x", "eval ls", "ls &\nrm x", "../run.sh", "/system/bin/reboot", "git diff --output=x",
+            "r''m x", "\\rm x", "(rm x)", "{ rm x; }", "env", "awk 'BEGIN{system(\"x\")}'", "make --directory=/x", "", "cat \$HOME/x", "eval ls", "ls &\nrm x", "../run.sh", "cat a>/sdcard/x", "echo x>~/a", "cat a 2>../b", "cd; cat shared_prefs/a.xml", "cd - && ls", "sort </etc/hosts", "/system/bin/reboot", "git diff --output=x",
         )) assertTrue(decide(AgentMode.AUTO, c) is Decision.Ask, c)
     }
 

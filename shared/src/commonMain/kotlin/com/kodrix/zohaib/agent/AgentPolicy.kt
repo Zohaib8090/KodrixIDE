@@ -134,6 +134,9 @@ class AgentPolicy {
             return null
         }
 
+        private fun leavesProject(p: String) =
+            p.startsWith("/") || p.startsWith("~") || p.startsWith("\$") || p == ".." || p.startsWith("../") || "/../" in p || p.endsWith("/..")
+
         private fun segmentRisk(s: List<String>): String? {
             val prog = s[0].removePrefix("./").substringAfterLast('/')
             val rest = s.drop(1)
@@ -141,13 +144,12 @@ class AgentPolicy {
             if (s.any { isSecretPath(it) }) return "it touches a file that can hold passwords, keys or git settings"
             for ((i, w) in s.withIndex()) {
                 if (w in HARMLESS_REDIRECTS) continue
-                val target = if ('>' in w && w.substringBefore('>').all { it.isDigit() || it == '&' }) w.substringAfterLast('>').ifEmpty { s.getOrNull(i + 1).orEmpty() } else w
-                if (target == "/dev/null") continue
-                val value = target.substringAfter('=')
-                if (listOf(target, value).any { it.startsWith("/") || it.startsWith("~") || it == ".." || it.startsWith("../") || "/../" in it || it.endsWith("/..") || it.startsWith("\$") }) {
-                    if (i > 0) return "it uses a path outside the project"
-                }
+                // A redirect can be glued to its file (a>/x), and an option to its value (--dir=/x).
+                val parts = w.split('>', '<', '=').filter { it.isNotEmpty() } + w
+                if (i > 0 && parts.any { it != "/dev/null" && leavesProject(it) }) return "it uses a path outside the project"
             }
+            // A bare cd goes to the app's own folder, where its settings are.
+            if (prog == "cd" && (rest.size != 1 || rest[0] == "-")) return "it leaves the project folder"
             if (s[0].startsWith("/") || s[0].startsWith("~") || s[0].startsWith("..")) return "it runs a program from outside the project"
             return when (prog) {
                 "rm", "rmdir", "unlink", "shred", "mv", "find" -> "it can delete, move or overwrite files"

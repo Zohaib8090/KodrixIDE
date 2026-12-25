@@ -4,7 +4,12 @@ on:
   push:
     branches:
       - main
-      - "claude/**"
+      - "fixes*"
+      - "crash-fixes"
+      - "agent-loop"
+      - "next-feature*"
+      - "test-*"
+      - "!test-screenshots"
   workflow_dispatch: {}
 
 permissions:

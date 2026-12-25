@@ -28,7 +28,7 @@ jobs:
       - name: Run the unit tests
         run: |
           chmod +x gradlew
-          tools/ci/gradle.sh :shared:desktopTest
+          tools/ci/gradle.sh :shared:desktopTest --configure-on-demand
 
   build:
     runs-on: ubuntu-latest

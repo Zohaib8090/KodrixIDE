@@ -10,6 +10,8 @@ on:
       - "next-feature*"
       - "test-*"
       - "!test-screenshots"
+      - "!test-app-**" # these two have workflows of their own
+      - "!test-release-**"
   workflow_dispatch: {}
 
 permissions:

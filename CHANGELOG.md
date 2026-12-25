@@ -14,6 +14,10 @@
 - Search goes through the whole project and opens the file at the right line.
 - A Problems tab lists every error in the open files, and a tap takes you there.
 
+### AI agent
+- Agent mode can now finish work: it reads and edits the files of your project, runs commands and sees what they return.
+- You choose how much it may do without asking, and can take back its file changes.
+
 ### Git and GitHub
 - Clone, pull, push, branches, staging and commits work from Source Control, with git's own message when something fails.
 - Sign in to GitHub with a code or with a personal access token.

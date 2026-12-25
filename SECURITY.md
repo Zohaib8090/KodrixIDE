@@ -11,9 +11,9 @@ on the newest APK from [Releases](https://github.com/Zohaib8090/KodrixIDE/releas
 
 | Version | Supported |
 |---|---|
-| 1.1.2 (latest release) | ✅ |
+| 2.0.0 (latest release) | ✅ |
 | `main` branch / CI builds | ✅ |
-| 1.1.1 and older | ❌ Please update |
+| 1.1.2 and older | ❌ Please update |
 
 ## Reporting a vulnerability
 

@@ -12,11 +12,12 @@ Start with `documents/HANDOFF.md` (current state, branches, what's untested) and
 `documents/LANGUAGE_PACKS.md` (runtime system design and registry schema).
 
 ## Working rules (from the owner)
-- Work on branch `claude/confident-rubin-3wc23a` (both KodrixIDE and KodrixMarketplace);
-  the owner merges to `main`.
-- Before every commit + push, ask who gets credit — Only me (author
-  `Zohaib Baig <zohaibbaig144@gmail.com>`, no Claude line) / Me + Claude (same author plus a
-  `Co-Authored-By: Claude` line) / Only Claude — and don't push until answered.
+- Branches are named after the task (`fixes`, `next-feature`, `test-<feature>`), never `claude/...`
+  or a random name. Nothing goes to `main` until the owner says so.
+- Commits are credited to the owner only (author `Zohaib Baig <zohaibbaig144@gmail.com>`), with
+  no co-author line.
+- Unit tests: `./gradlew :shared:desktopTest`. Emulator tests: `tools/device-tests/`, run by
+  `.github/workflows/device-test.yml`. Releases: `documents/RELEASING.md`.
 - The owner tests on a Samsung, Android 14 (arm64-v8a); CI builds per-ABI APK artifacts.
 - The owner moves between a Windows PC, new chat sessions, and Termux + proot on their phone.
   Only the repo travels. When they say **"push for the session"** (or say they're switching
@@ -34,6 +35,6 @@ Start with `documents/HANDOFF.md` (current state, branches, what's untested) and
   - `bridge/BinaryManager.kt` — runtimes: registry, install, activate, pause, search
   - `runtime/` — `TermuxRepo` (index/resolve/.deb), `RuntimeExec` (linker64 launch),
     `RuntimeManifest`, `BuiltinCatalog`
-  - `ui/` — Compose screens (`IDEView`, `MarketplaceView`, `BrowserView`, …)
+  - `ui/` — Compose screens (`IDEView`, `CodeEditor`, `BottomPanel`, …); shared pieces and colours are in `Kit.kt`
 - `androidApp/src/main/cpp/kodrix_exec.c` — LD_PRELOAD exec/path shim
 - `.github/workflows/android-apk.yml` — APK build

@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="https://img.shields.io/badge/Platform-Android%2010%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white"/>
+<img src="https://img.shields.io/badge/Platform-Android%209%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white"/>
 <img src="https://img.shields.io/badge/Architecture-Multi--Arch-FF6B35?style=for-the-badge"/>
 <img src="https://img.shields.io/badge/License-MIT-green?style=for-the-badge"/>
 <img src="https://img.shields.io/badge/Status-Alpha-orange?style=for-the-badge"/>
-<img src="https://img.shields.io/badge/Version-1.1.2-blue?style=for-the-badge"/>
+<img src="https://img.shields.io/badge/Version-2.0.0-blue?style=for-the-badge"/>
 <img src="https://img.shields.io/github/stars/Zohaib8090/KodrixIDE?style=for-the-badge&color=blue"/>
 
 <br/>
@@ -28,7 +28,7 @@
 
 Kodrix is a **complete, professional development environment** that runs entirely on your Android phone. Unlike other mobile code editors, it doesn't require Termux, a remote server, or a PC. Everything runs natively on-device.
 
-Clone a repo, install npm packages, interpret Python scripts, compile low-level C files, invoke a native AI agent, run a dev server, debug your app — all from your phone.
+Clone a repo, install npm packages, run Python scripts, compile C files, ask an AI agent, run a dev server and preview it — all from your phone.
 
 > This is not a toy editor. This is a full IDE.
 
@@ -36,86 +36,49 @@ Clone a repo, install npm packages, interpret Python scripts, compile low-level 
 
 ## Installation
 
-1. Download the latest APK from [Releases](https://github.com/Zohaib8090/KodrixIDE/releases)
+1. Download the latest APK from [Releases](https://github.com/Zohaib8090/KodrixIDE/releases). Most phones need the `arm64-v8a` one
 2. On your Android phone, go to **Settings → Security → Install unknown apps** and allow your file manager
 3. Open the downloaded APK and tap **Install**
 4. Open Kodrix and start coding
 
-> **Minimum requirements:** Android 10+ (API 29) · Universal Architecture Support · ~500MB free storage · 4GB RAM recommended
+> **Minimum requirements:** Android 9+ (API 28) · Universal Architecture Support · ~500MB free storage · 4GB RAM recommended
 
 ---
 
 ## Features
 
-### Editor & Intelligence
-- **Multi-file Tabs** — Open multiple files simultaneously with unsaved change indicators
-- **Split Screen** — View and edit files side by side horizontally or vertically
-- **LSP Autocomplete** — Full Language Server Protocol integration providing intelligent code suggestions, diagnostics, and hover information natively
-- **Python LSP (`pylsp`)** — Zero-config background installer; provides auto-completion, hover docs, and diagnostics for Python files
-- **C/C++ LSP (`clangd`)** — On-demand Clang 21 toolchain download with `clangd` providing C/C++ completions and diagnostics
-- **Syntax Highlighting** — Native color token parsing for C, C++, Python, Kotlin, JavaScript, TypeScript, HTML, CSS, Markdown and more
-- **Smart Keyboard** — Extra keys row (ESC, TAB, arrows, CTRL) that sits above the soft keyboard
-- **Font & UI Scale** — Adjustable font size and global UI scale for accessibility
+### Editor
+- **Autocomplete and errors** through real language servers, next to the cursor, with a Problems tab for every open file
+- **Tabs and split view**, undo and redo, and unsaved text that survives Android stopping the app
+- **Colours** for over 20 languages
+- **Symbol keys** above the keyboard
+- **Search** through the whole project
 
-### AI Agent Loop
-- **Native Gemini Integration** — Fully operational local AI agent loop powered by Gemini. Ask questions, refactor code, and generate components directly within your editor workspace.
+### Languages
+- **Ready to use:** JavaScript, TypeScript, HTML, CSS, JSON, Shell and Git
+- **One tap in the Marketplace:** Python, C and C++, Rust, Go, PHP, Lua, Zig and more, with their autocomplete. Installed languages can be paused or removed
+- **3,000+ command line packages** from the Termux repositories, and npm packages for the open project
 
 ### Terminal
-- **Real Terminal** — Full PTY-based terminal powered by the termux-terminal-emulator library
-- **Multiple Sessions** — Run multiple terminal sessions simultaneously with tab switching
-- **ANSI Support** — Full color and cursor control support
-- **TUI Support** — Interactive CLI tools render correctly
-- **CTRL Modifier** — Hardware-accurate CTRL key support (CTRL+C, CTRL+Z and more)
+- **Real terminal** with full colour and cursor support, several sessions and a row of extra keys (ESC, TAB, CTRL, arrows)
+- **Node.js and npm** built in
 
-### Git & Source Control
-- **Git over HTTPS** — Clone, commit, push, pull via libgit2 JNI bridge
-- **GitHub OAuth** — Sign in with GitHub via deep link — no manual config needed
-- **Source Control UI** — Visual git panel with commit, push, pull, branch switching, changes list and timeline
-- **Auto-Stash Switching** — Seamlessly switch branches with automatic stash/pop
-- **One-click Clone** — Browse your GitHub repos and clone with a single tap
+### Git & GitHub
+- **Source Control panel:** clone, stage, commit, push, pull, branches and history
+- **Sign in to GitHub** with a code or a personal access token, kept encrypted on the device
 
-### Runtimes & Toolchains
-- **Node.js v25** — Full Node.js running on-device as native binary with full **npm** support
-- **Python 3.13** — Fully standalone, isolated local Python execution layer built right into the app
-- **Clang 21.1.8** — Full C/C++ toolchain auto-downloaded on first C/C++ file open; packages sourced from Termux repositories and extracted natively (pure-Java XZ decompression — no `xz` system binary required)
-- **Auto Binary Updates** — Runtimes and Git binaries update automatically via GitHub releases
+### Run and preview
+- **Run panel** for the open file and the scripts in `package.json`
+- **Built-in browser** for your dev server, with a console tab, a page inspector, a desktop mode, and camera, microphone and file access for the pages you test
+- **Port sharing** through bore.pub
+- **App log** with filtering
 
-### Browser & DevTools
-- **Built-in Browser** — Open your dev server directly inside the IDE
-- **Auto Detection** — Automatically detects running dev servers and offers to open them
-- **DevTools Console** — Browser console showing logs from your web app
-- **Desktop Mode** — Switch between mobile and desktop user agent
-- **Camera/Mic/File** — Full permission support for testing web apps
-- **Zoom Support** — Pinch to zoom and text size controls
+### Projects
+- **Files:** create, rename, copy, move and delete, without ever replacing a file by accident
+- **Import and export** projects as ZIP files
 
-### Port Forwarding
-- **One-tap Tunnels** — Expose localhost to the internet instantly via bore.pub
-- **Auto Detection** — Automatically detects active dev server ports
-- **Open Anywhere** — Open tunneled URLs in internal or external browser
-
-### Debugging
-- **Debug Console** — Variables, Watch, Call Stack, Breakpoints panel
-- **Live Logcat** — Real-time system log viewer with filtering and color coding
-- **Problems Panel** — Automatically parses interpreter/build errors with file and line info
-- **Output Panel** — Dedicated output view for running tasks
-- **Run & Debug** — Execute execution tasks directly from the debug panel
-
-### Marketplace & Extensions
-- **Extension Marketplace** — Browse and search VS Code extensions via Open VSX
-- **Extension Install** — Install NPM and ZIP-based extensions with progress tracking
-- **Sideloading** — Manually install local ZIP extensions for offline use
-
-### Project Management
-- **File Manager** — Full file explorer with create, rename, delete, copy, paste, cut
-- **Project Import/Export** — Import and export projects as ZIP files
-- **File Upload/Download** — Upload files from device storage into projects
-
-### Updates & Settings
-- **Auto Update Notifications** — Get notified when a new app version is available
-- **Configurable Font Size** — Adjust editor and terminal font size
-- **Configurable UI Scale** — Adjust icon and UI element sizes
-- **Zero Termux Dependency** — Completely standalone APK
-- **Android 15 Compatible** — Works with Android's W^X security policy
+### AI assistant
+- Chat with Google Gemini about your code, and an agent mode that works in your project
 
 ---
 
@@ -123,13 +86,13 @@ Clone a repo, install npm packages, interpret Python scripts, compile low-level 
 
 | Target | Status | Notes |
 |--------|--------|-------|
-| Python 3 | ✅ Working | Full runtime + `pylsp` autocomplete |
+| Python 3 | ✅ Working | Installed from the Marketplace, with autocomplete |
 | React + Vite | ✅ Working | Use `@vitejs/plugin-react` (not swc variant) |
 | Express / Node.js | ✅ Working | Full support |
 | Vue + Vite | ✅ Working | Pure JS build |
 | Svelte + Vite | ✅ Working | Pure JS build |
 | Next.js | ✅ Working | Webpack mode, no Turbopack |
-| C / C++ | ✅ Working | On-demand Clang 21 toolchain + `clangd` LSP |
+| C / C++ | ✅ Working | Installed from the Marketplace, with `clangd` |
 
 ---
 
@@ -137,30 +100,17 @@ Clone a repo, install npm packages, interpret Python scripts, compile low-level 
 
 ```
 Kodrix
-├── Kotlin / Jetpack Compose (UI layer)
-├── JNI Bridge (native-lib.cpp)
-│   ├── PTY Bridge (forkpty → real terminal)
-│   ├── Git Bridge (libgit2 → HTTPS clone/push/pull)
-│   └── DNS Override (Google DNS for Node.js)
-├── Terminal Engine (termux-terminal-emulator)
-│   └── Full VT100/xterm emulation
-├── Intelligence & AI Layer
-│   ├── Native LSP Engine
-│   │   ├── Python → pylsp (auto-installed via pip)
-│   │   ├── C/C++ → clangd 21.1.8 (Termux .deb, pure-Java XZ extract)
-│   │   └── JS/TS/HTML/CSS/JSON/Bash → Node.js language servers
-│   └── Multi-Agent Loop Core (Gemini SDK runtime integration)
-├── Bundled Binaries & Toolchains (jniLibs/)
-│   ├── Multi-Architecture Native Support (arm64-v8a, armeabi-v7a, x86, x86_64)
-│   ├── libnode.so (Node.js v25 runtime)
-│   ├── python3 (Native Python 3.13 interpreter)
-│   ├── libgit2.so (Git operations)
-│   ├── libnext_swc.so (SWC compiler for Next.js)
-│   ├── libcurl.so (HTTP/HTTPS)
-│   ├── libssl.so / libcrypto.so (OpenSSL 3.x)
-│   └── libicui18n/uc/data.so (Unicode support)
-└── Zero-Termux Policy (no external dependencies)
+├── androidApp/     Android app: activity, native code, bundled binaries (jniLibs/)
+│   └── cpp/        PTY, and the shim that lets downloaded programs start on Android 10+
+├── shared/         Kotlin Multiplatform + Compose
+│   ├── commonMain  editor, language server client, git, files (unit tested)
+│   └── androidMain screens, terminal, language installer
+├── agentServer/    Local Node server between the AI agent and its providers
+└── tools/          Emulator tests and release scripts
 ```
+
+Bundled for arm64-v8a, armeabi-v7a, x86 and x86_64: Node.js, git, libcurl, OpenSSL and ICU.
+Languages from the Marketplace come from the Termux package repositories; the Termux app is not needed.
 
 ---
 
@@ -169,18 +119,20 @@ Kodrix
 > For developers who want to modify or contribute to Kodrix.
 
 **Prerequisites:**
-- Android Studio Ladybug or newer
-- Android NDK r27+
-- CMake 3.22+
-- JDK 17+
-- Rust (for SWC binary compilation)
+- Git LFS (the bundled binaries are stored with it)
+- JDK 17
+- Android SDK 34, NDK 30.0.14904198 and CMake 3.22.1
 
 ```bash
 git clone https://github.com/Zohaib8090/KodrixIDE.git
 cd KodrixIDE
-./gradlew assembleRelease
-# APK output: app/build/outputs/apk/release/
+./gradlew :androidApp:assembleDebug
+# APKs: androidApp/build/outputs/apk/debug/
+
+./gradlew :shared:desktopTest
 ```
+
+Releases are described in [documents/RELEASING.md](documents/RELEASING.md).
 
 ---
 
@@ -196,15 +148,12 @@ cd KodrixIDE
 - [x] Port forwarding (bore.pub)
 - [x] Multi-file tabs + split screen
 - [x] Source control UI
-- [x] Debug console + Logcat
-- [x] Extension marketplace UI
 - [x] Auto update notifications
-- [x] Node/Git binary auto-update system
 - [x] Termux terminal emulator integration
 - [x] Syntax highlighting
 - [x] Smart keyboard row
-- [x] Run & Debug panel
-- [x] Native Python 3 execution runtime
+- [x] Run panel and app log
+- [x] Installable languages with autocomplete
 - [x] Multi-Architecture binary build profiles
 - [x] LSP autocomplete (Python `pylsp`, JS/TS, HTML, CSS, JSON, Bash)
 - [x] Integrated AI Agent loop (Gemini interface layer)
@@ -231,13 +180,10 @@ Open an issue on GitHub with steps to reproduce.
 
 ## Acknowledgements
 
-- [libgit2](https://libgit2.org/) — Git operations
-- [Termux](https://termux.dev/) — Terminal emulator library & Clang/clangd packages
+- [Termux](https://termux.dev/) — Terminal emulator library and language packages
 - [Node.js](https://nodejs.org/) — JavaScript runtime
-- [Python](https://www.python.org/) — Python interpreter backend
 - [Google Gemini](https://deepmind.google/technologies/gemini/) — AI Agent infrastructure
 - [bore](https://github.com/ekzhang/bore) — Port forwarding
-- [Open VSX](https://open-vsx.org/) — Extension marketplace
 - [XZ for Java](https://tukaani.org/xz/java.html) — Pure-Java XZ decompression for Clang toolchain install
 
 ---

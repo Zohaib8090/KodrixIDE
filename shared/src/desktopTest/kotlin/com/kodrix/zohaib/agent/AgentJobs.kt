@@ -124,8 +124,9 @@ class JobResult(val passed: Boolean, val steps: Int, val seconds: Long, val why:
 
 suspend fun runJob(job: AgentJob, client: ModelClient, provider: String, model: String, limitMs: Long = 600_000): JobResult {
     val p = TestProject()
-    p.mode = AgentMode.AUTO
-    p.approve = { false } // what Auto wouldn't run without asking isn't needed for any job
+    p.mode = AgentMode.EDIT
+    // Ordinary project commands get a yes, as a user would give; nothing risky is needed for any job.
+    p.approve = { it.name == "run_command" && AgentPolicy.risk((agentJson.parseToJsonElement(it.arguments) as kotlinx.serialization.json.JsonObject).optionalString("command")) == null }
     job.files.forEach { (path, text) -> p.put(path, text) }
     val start = System.nanoTime()
     var why = ""

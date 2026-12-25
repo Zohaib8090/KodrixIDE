@@ -115,7 +115,7 @@ class AgentLoop(
             args == null -> false to if (answerWasCut) "The call was cut off at the length limit, so nothing was done. Write the file in smaller parts: create it with the first part, then add the rest with edit_file."
                 else "The arguments are not valid JSON, so nothing was done. Send the call again."
             else -> {
-                val decision = policy.decide(mode(), tool, args)
+                val decision = policy.decide(mode(), tool, args, if (tool.kind == ToolKind.COMMAND) ProjectChecks.detect(context.files.root).map { it.command } else emptyList())
                 if (decision is Decision.Ask && !events.approve(call, tool, args, decision.reason)) {
                     false to "The user refused this step. Don't try to get the same effect another way. Go on without it, or say what you need."
                 } else try {

@@ -76,7 +76,7 @@ class AutoAgent(
     private val _changes = MutableStateFlow<List<ProjectFiles.Change>>(emptyList())
     val changes = _changes.asStateFlow()
 
-    private val _mode = MutableStateFlow(AgentMode.AUTO)
+    private val _mode = MutableStateFlow(AgentMode.EDIT)
     val mode = _mode.asStateFlow()
 
     private val _providers = MutableStateFlow<List<ProviderInfo>>(emptyList())

@@ -49,7 +49,7 @@ class TestProject : AgentEvents {
     val commands = CommandRunner { ProcessBuilder("/bin/sh", "-c", it).directory(dir) }
     val history = mutableListOf<ChatMessage>()
     val policy = AgentPolicy()
-    var mode = AgentMode.AUTO
+    var mode = AgentMode.EDIT
     var approve: (ToolCall) -> Boolean = { false }
     val asked = mutableListOf<String>()
     val notices = mutableListOf<String>()

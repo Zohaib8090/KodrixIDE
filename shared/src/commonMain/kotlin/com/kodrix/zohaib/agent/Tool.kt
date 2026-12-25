@@ -7,7 +7,8 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-enum class ToolKind { READ, EDIT, COMMAND, INTERNAL }
+/** APP is something the IDE itself does; GRANT gives the session more reach, so it asks in every mode. */
+enum class ToolKind { READ, EDIT, COMMAND, INTERNAL, APP, GRANT }
 
 /** What a tool can reach while it runs. */
 class ToolContext(
@@ -31,6 +32,8 @@ interface Tool {
     val kind: ToolKind
     /** One short line for the step list, such as the file or the command. */
     fun summary(args: JsonObject): String
+    /** For APP and GRANT: why this call needs the user, or null when it only looks. */
+    fun reason(args: JsonObject): String? = null
     /** Returns text for the model. Throw [ToolError] for a failure that it can act on. */
     suspend fun execute(args: JsonObject, context: ToolContext): String
 

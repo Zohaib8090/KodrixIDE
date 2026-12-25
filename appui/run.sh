@@ -15,21 +15,24 @@ for _ in 1 2 3 4 5; do adb install -g *.apk && break; sleep 5; done
 node "$here/appui/api.js" > api.log 2>&1 & adb reverse tcp:9911 tcp:9911
 P=com.kodrix.zohaib; n=0; adb logcat -c
 dump(){ adb exec-out uiautomator dump /dev/tty 2>/dev/null > ui.xml; }
-texts(){ grep -oE '(text|content-desc)="[^"]+"' ui.xml | cut -d'"' -f2 | paste -sd'|' | cut -c1-1500; }
+texts(){ grep -oE '(text|content-desc)="[^"]+"' ui.xml | cut -d'"' -f2 | paste -sd'|' | cut -c1-900; }
 shot(){ n=$((n+1)); adb exec-out screencap -p > "$here/shots/$(printf %02d $n)-$1.png"; dump; echo "[$1] $(texts)"; }
+finish(){ echo "------ stand-in AI"; cat api.log
+echo "------ sizes"; adb shell run-as $P ls -la files/claude-code files/agent/sessions 2>&1
+echo "------ log"; adb logcat -d | grep -E "AndroidRuntime|FATAL|kodrix-agent|ANR in|SIGSYS" | tail -60; exit 0; }
 # tap "text" [which]: waits up to ~25 s for it
-tap(){ for _ in $(seq 10); do dump; b=$(python3 - "$1" "${2:-0}" <<'P'
+tap(){ for _ in $(seq 5); do dump; b=$(python3 - "$1" "${2:-0}" <<'P'
 import re,sys
 s=open('ui.xml',errors='ignore').read(); w=sys.argv[1]; k=int(sys.argv[2])
 f=[m for m in re.findall(r'<node[^>]*>',s) if re.search(r'(text|content-desc)="'+re.escape(w),m)]
-if len(f)>k or (f and k<0):
+if f and len(f)>k:
     a,b,c,d=map(int,re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"',f[k]).groups()); print((a+c)//2,(b+d)//2)
 P
-); if [ -n "$b" ]; then adb shell input tap $b; sleep 1; return 0; fi; sleep 1; done; echo "!! no '$1' on the screen: $(texts)"; return 1; }
+); if [ -n "$b" ]; then adb shell input tap $b; miss=0; sleep 1; return 0; fi; sleep 1; done; miss=$((${miss:-0}+1)); shot "missing"; echo "!! no '$1' on the screen"; [ $miss -ge 3 ] && finish; return 1; }
 type_(){ adb shell input text "'$(echo "$1" | sed 's/ /%s/g')'"; sleep 1; }
 waitfor(){ for _ in $(seq "$2"); do dump; grep -q "$1" ui.xml && return 0; sleep 2; done; echo "!! '$1' didn't come: $(texts)"; return 1; }
 adb shell am start -W -n $P/.MainActivity | grep -i total; waitfor 'Accept\|Start coding' 60; shot start
-tap 'I Understand'; tap 'Start coding'; adb shell run-as $P mkdir -p files/projects/demo; sleep 2; shot editor
+tap 'Start coding'; tap 'I Understand'; sleep 1; adb shell run-as $P mkdir -p files/projects/demo; sleep 2; shot editor
 tap 'Projects'; tap 'Refresh List'; tap '📁 demo' -1; sleep 2; tap 'AI Assistant'; sleep 2; shot ai-empty
 tap 'Connect one'; shot setup; tap 'Another service'; sleep 1
 tap 'https://example.com'; type_ 'http://localhost:9911/v1'; adb shell input keyevent 111; tap 'API key, if'; type_ 'test-key-1234'; adb shell input keyevent 111; sleep 1; shot own-service
@@ -50,7 +53,4 @@ P
 ); adb shell input tap $b; sleep 1; adb shell input swipe 540 1900 540 300 300; sleep 1; shot programs-on
 tap 'Install SDK'; sleep 5; shot installing; for _ in $(seq 50); do dump; grep -qE 'signed in|start here|Try it|be reached|No space' ui.xml && break; sleep 4; done; shot installed
 tap 'Sign in' -1; sleep 15; shot sign-in; adb shell dumpsys activity activities | grep -m3 -E 'ResumedActivity|dat=' | sed -E 's/(code_challenge|state)=[^& ]*/\1=…/g'
-echo "------ stand-in AI"; cat api.log
-echo "------ sizes"; adb shell run-as $P ls -la files/claude-code files/agent/sessions 2>&1
-echo "------ log"; adb logcat -d | grep -E "AndroidRuntime|FATAL|kodrix-agent|ANR in|SIGSYS|StrictMode" | tail -60
-exit 0
+finish

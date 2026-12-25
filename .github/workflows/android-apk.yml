@@ -27,6 +27,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - name: Run the unit tests
         run: |
           chmod +x gradlew
@@ -45,6 +46,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       # ubuntu-latest GitHub-hosted runners ship a preinstalled Android SDK,
       # but `sdkmanager` lives under a version-specific cmdline-tools folder

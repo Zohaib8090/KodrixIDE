@@ -49,7 +49,7 @@ Please give us a reasonable chance to fix the issue before sharing it anywhere e
 **In scope:**
 - The Android app (`androidApp/`, `shared/`) and the desktop app (`desktopApp/`)
 - The native code (`androidApp/src/main/cpp/`), including the exec shim `kodrix_exec.c`
-- The agent server (`agentServer/`) and how the app launches it
+- The AI agent (`shared/src/commonMain/.../agent`): what it may do without asking, and how it starts other programs
 - How runtimes and extensions are downloaded, verified and installed (the Termux package
   installer, the marketplace, the `versions.json` registry)
 - Handling of GitHub OAuth tokens, AI-provider API keys and other stored credentials
@@ -62,7 +62,7 @@ Please give us a reasonable chance to fix the issue before sharing it anywhere e
 - Downloads that can be tampered with (missing or bypassable checksum checks, HTTP instead
   of HTTPS)
 - Shell or command injection through file names, project names, git URLs or agent tool calls
-- The local agent server or tunnel exposing something to other devices or the internet
+- A local server or tunnel exposing something to other devices or the internet
   without the user choosing to
 
 **Out of scope:**
@@ -92,8 +92,7 @@ request breaks them.
 
 1. **No secrets in the repository.** Never commit API keys, tokens, passwords, signing
    keystores (`*.jks`, `*.keystore`), `local.properties`, `.env` files or private keys. Use
-   environment variables, Android's encrypted storage, or the agent server's `apiKeyRef`
-   references (`env:`, `file:`), never literal keys.
+   environment variables or Android's encrypted storage, never literal keys.
 2. **Verify everything you download.** Runtimes, packages and extensions must be fetched over
    HTTPS and checked against a SHA-256 hash (or a signed index) before they're installed or
    run. Never turn TLS verification off in new code.
@@ -103,7 +102,7 @@ request breaks them.
 4. **Keep credentials out of logs and files.** Don't log tokens, Authorization headers or
    full request bodies. Don't write credentials to `.netrc`, `hosts.yml` or other plain-text
    files. Pass them in memory (see `git-credential-kodrix`).
-5. **Local servers listen on `127.0.0.1` only.** The agent server, language servers and
+5. **Local servers listen on `127.0.0.1` only.** Language servers and
    anything else Kodrix starts must not listen on all interfaces. Exposing something to the
    network must be a clear choice by the user (like starting a tunnel).
 6. **Ask for permissions only when they're needed**, with an explanation, and never more than

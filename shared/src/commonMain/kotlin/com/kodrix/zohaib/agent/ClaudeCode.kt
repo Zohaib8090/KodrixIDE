@@ -29,6 +29,9 @@ class ClaudeCode(private val launch: (args: List<String>, folder: File) -> Proce
     override val id = "claude-code"
     override val label = "Claude Code"
 
+    /** For its own commands, such as the sign-in. Errors come in the same stream. */
+    fun start(args: List<String>, folder: File): Process = launch(args, folder).redirectErrorStream(true).start()
+
     override suspend fun turn(turn: CliTurn, events: CliEvents): CliResult = withContext(Dispatchers.IO) {
         val mode = turn.mode()
         val args = buildList {

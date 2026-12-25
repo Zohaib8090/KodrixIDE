@@ -114,6 +114,7 @@ class AgentSession internal constructor(saved: SavedSession, private val client:
     @Volatile private var settled: List<ChatMessage> = saved.history
     private val conversations = ConcurrentHashMap(saved.conversations)
     private val policy = AgentPolicy()
+    @Volatile private var instructions = saved.instructions
     private var job: Job? = null
     private var nextId = (saved.items.maxOfOrNull { it.id } ?: -1) + 1
     @Volatile private var updatedAt = saved.info.updatedAt
@@ -122,16 +123,22 @@ class AgentSession internal constructor(saved: SavedSession, private val client:
     val info get() = SessionInfo(id, _title.value, project, updatedAt)
     val isEmpty get() = _items.value.isEmpty()
 
-    fun snapshot() = SavedSession(info, _mode.value, _provider.value, otherProjects, _items.value, settled, conversations.toMap(), _usage.value)
+    fun snapshot() = SavedSession(info, _mode.value, _provider.value, otherProjects, _items.value, settled, conversations.toMap(), _usage.value, instructions)
 
     fun setProvider(provider: ActiveProvider) { _provider.value = provider; _needsSignIn.value = false; save() }
 
     fun setMode(mode: AgentMode) { _mode.value = mode; save() }
 
-    /** The user adds a project here themselves, which is the permission. */
+    /** The user adds a project here themselves, which is the permission. Not while it works: the chat is being written. */
     fun addProject(name: String) {
-        if (name == project || name in otherProjects) return
-        host.open(name)?.let { p -> _others.update { it + p } }
+        if (_running.value || name == project || name in otherProjects) return
+        val p = host.open(name) ?: return
+        _others.update { it + p }
+        if (!isEmpty) { // the instructions of a running chat stay as they are, so it is told in the chat
+            history.add(ChatMessage("user", "[Kodrix] The user also opened the project $name for this session. Pass project=\"$name\" to work in it."))
+            history.add(ChatMessage("assistant", "Understood."))
+            settled = history.toList()
+        }
         save()
     }
 
@@ -179,7 +186,9 @@ class AgentSession internal constructor(saved: SavedSession, private val client:
 
     private suspend fun runLoop(target: ActiveProvider, message: String) {
         val context = ToolContext(home, ::askUser, { _plan.value = it }, { _others.value }, host.app, ::openProject)
-        val end = AgentLoop(client, target.id, target.model, StandardTools.all, policy, { _mode.value }, context, Events(), history).run(message)
+        val loop = AgentLoop(client, target.id, target.model, StandardTools.all, policy, { _mode.value }, context, Events(), history, instructions = instructions)
+        instructions = loop.instructions
+        val end = try { loop.run(message) } finally { instructions = loop.instructions }
         if (end == AgentLoop.End.STEP_LIMIT) notice("Paused after many steps. Send \"continue\" to go on.")
         if (end == AgentLoop.End.STUCK) notice("Paused, because the same step kept giving the same result. Tell the agent what to try, or send \"continue\".")
     }
@@ -190,7 +199,7 @@ class AgentSession internal constructor(saved: SavedSession, private val client:
         // Its own history starts where the user first picked it; what was said before goes along once.
         val text = if (known == null && history.isNotEmpty()) "Earlier in this chat, with another model:\n${AgentContext.transcript(history).takeLast(20_000)}\n\nNow the user says:\n$message" else message
         val result = cli.turn(
-            CliTurn(text, folder, { _mode.value }, known, target.model.ifEmpty { null }, _others.value.map { it.files.root }, AgentPrompt.deviceNotes(host.app)),
+            CliTurn(text, folder, { _mode.value }, known, target.model.takeUnless { it.isEmpty() || it == "default" }, _others.value.map { it.files.root }, AgentPrompt.deviceNotes(host.app)),
             Program(),
         )
         result.conversation?.let { conversations[cli.id] = it }

@@ -37,9 +37,15 @@ class AgentLoop(
     private val events: AgentEvents,
     private val history: MutableList<ChatMessage>,
     private val maxSteps: Int = 150,
-    private val window: Int = AgentContext.windowFor(provider, model),
+    private val window: Int = client.window(provider, model) ?: AgentContext.windowFor(provider, model),
     private val retryDelayMs: Long = 2_000,
+    /** From an earlier message of the same chat; null makes new ones. */
+    instructions: String? = null,
 ) {
+    /** The same for the whole chat: providers charge a fraction for a request that begins like the last one. */
+    var instructions: String = instructions ?: AgentPrompt.build(context.projects, context.app)
+        private set
+
     enum class End { DONE, STEP_LIMIT, STUCK }
 
     private val byName = tools.associateBy { it.name }
@@ -63,7 +69,7 @@ class AgentLoop(
                 history.add(ChatMessage("user", "[Kodrix] Your last answer was empty. Go on with the work, or say what is finished."))
                 continue
             }
-            history.add(ChatMessage("assistant", reply.content, toolCalls = reply.toolCalls))
+            history.add(ChatMessage("assistant", reply.content, toolCalls = reply.toolCalls, raw = reply.raw))
             if (text.isNotEmpty()) events.text(text)
 
             if (reply.toolCalls.isEmpty()) {
@@ -141,8 +147,7 @@ class AgentLoop(
         return result
     }
 
-    /** Worked out once per message: providers cache a request only as far as it is the same as the last one. */
-    private val system by lazy { ChatMessage("system", AgentPrompt.build(context.projects, context.app)) }
+    private val system get() = ChatMessage("system", instructions)
 
     private suspend fun ask(): ChatResponse {
         var tries = 0
@@ -157,6 +162,10 @@ class AgentLoop(
                     summarize()
                     continue
                 }
+                if (e.isAboutThinking && history.any { it.raw != null }) {
+                    dropSignedThinking()
+                    continue
+                }
                 if (!e.isTemporary || ++tries > 4) throw e
                 val wait = retryDelayMs shl (tries - 1)
                 events.notice("${e.message}. Trying again in ${(wait + 999) / 1000} s")
@@ -164,6 +173,9 @@ class AgentLoop(
             }
         }
     }
+
+    /** Signed thinking is only valid behind exactly the text it was written after. */
+    private fun dropSignedThinking() { for (i in history.indices) if (history[i].raw != null) history[i] = history[i].copy(raw = null) }
 
     private fun used() = AgentContext.tokens(system) + AgentContext.tokensOf(definitions) + AgentContext.tokens(history)
 
@@ -173,6 +185,7 @@ class AgentLoop(
         val shorter = AgentContext.shortenOldResults(history)
         history.clear()
         history.addAll(shorter)
+        dropSignedThinking()
         if (used() > limit * 3 / 4) summarize()
     }
 
@@ -193,6 +206,9 @@ class AgentLoop(
         history.add(ChatMessage("user", "[Kodrix] The earlier part of this chat was summarized to save space:\n$notes"))
         if (recent.firstOrNull()?.role != "assistant") history.add(ChatMessage("assistant", "Understood. I'll go on from there."))
         history.addAll(recent)
+        dropSignedThinking()
+        // The start changes anyway now, so this is the moment to look at the projects again.
+        instructions = AgentPrompt.build(context.projects, context.app)
         events.notice("Summarized the earlier part of this chat to make room")
     }
 }

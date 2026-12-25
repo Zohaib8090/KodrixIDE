@@ -43,11 +43,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name="com.kodrix.zohaib.ai.GeminiLoginActivity"
-            android:label="Gemini Login"
-            android:theme="@android:style/Theme.Material.NoActionBar" />
-
         <service
             android:name="com.kodrix.zohaib.service.KodrixService"
             android:enabled="true"

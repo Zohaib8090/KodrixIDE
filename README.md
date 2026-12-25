@@ -58,7 +58,8 @@ Clone a repo, install npm packages, interpret Python scripts, compile low-level 
 - **Font & UI Scale** — Adjustable font size and global UI scale for accessibility
 
 ### AI Agent Loop
-- **Native Gemini Integration** — Fully operational local AI agent loop powered by Gemini. Ask questions, refactor code, and generate components directly within your editor workspace.
+- **Coding agent** — Answers questions, and does coding work: it edits files, runs commands, reads the errors and fixes them. Each chat has its own permission mode (ask every time, edit automatically, bypass).
+- **Your own AI account** — Add an API key for OpenRouter, Anthropic, OpenAI, Google and others, or your own server's address. Keys are stored encrypted on the device.
 
 ### Terminal
 - **Real Terminal** — Full PTY-based terminal powered by the termux-terminal-emulator library
@@ -149,7 +150,7 @@ Kodrix
 │   │   ├── Python → pylsp (auto-installed via pip)
 │   │   ├── C/C++ → clangd 21.1.8 (Termux .deb, pure-Java XZ extract)
 │   │   └── JS/TS/HTML/CSS/JSON/Bash → Node.js language servers
-│   └── Multi-Agent Loop Core (Gemini SDK runtime integration)
+│   └── AI coding agent (connects directly to the AI services the user adds)
 ├── Bundled Binaries & Toolchains (jniLibs/)
 │   ├── Multi-Architecture Native Support (arm64-v8a, armeabi-v7a, x86, x86_64)
 │   ├── libnode.so (Node.js v25 runtime)
@@ -207,7 +208,7 @@ cd KodrixIDE
 - [x] Native Python 3 execution runtime
 - [x] Multi-Architecture binary build profiles
 - [x] LSP autocomplete (Python `pylsp`, JS/TS, HTML, CSS, JSON, Bash)
-- [x] Integrated AI Agent loop (Gemini interface layer)
+- [x] Integrated AI coding agent
 - [x] Native C/C++ cross-compiler toolchain (Clang 21 + clangd LSP)
 - [ ] React Native support
 - [ ] Flutter support
@@ -235,7 +236,7 @@ Open an issue on GitHub with steps to reproduce.
 - [Termux](https://termux.dev/) — Terminal emulator library & Clang/clangd packages
 - [Node.js](https://nodejs.org/) — JavaScript runtime
 - [Python](https://www.python.org/) — Python interpreter backend
-- [Google Gemini](https://deepmind.google/technologies/gemini/) — AI Agent infrastructure
+- [musl](https://musl.libc.org/) — C library used to start programs built for it
 - [bore](https://github.com/ekzhang/bore) — Port forwarding
 - [Open VSX](https://open-vsx.org/) — Extension marketplace
 - [XZ for Java](https://tukaani.org/xz/java.html) — Pure-Java XZ decompression for Clang toolchain install

@@ -31,6 +31,8 @@ data class SavedSession(
     /** The ids that other vendors' programs gave this conversation. */
     val conversations: Map<String, String> = emptyMap(),
     val usage: TokenUse = TokenUse(),
+    /** The instructions this chat began with. They stay the same, so that providers can reuse what they already read. */
+    val instructions: String? = null,
 )
 
 /** One file per session: the first line for the list, the rest for the session itself. */
@@ -53,6 +55,7 @@ class SessionStore(private val dir: File) {
                 complete(o.array("history").mapNotNull { message(it as? JsonObject ?: return@mapNotNull null) }),
                 (o["conversations"] as? JsonObject).orEmpty().mapNotNull { (k, v) -> v.textOrNull()?.let { k to it } }.toMap(),
                 TokenUse(long(o["input"]), long(o["cached"]), long(o["output"])),
+                o["instructions"].textOrNull(),
             )
         }
     } catch (_: Exception) { null }
@@ -64,6 +67,7 @@ class SessionStore(private val dir: File) {
         val body = buildJsonObject {
             put("mode", s.mode.name)
             s.provider?.let { put("provider", it.id); put("model", it.model) }
+            s.instructions?.let { put("instructions", it) }
             put("projects", buildJsonArray { s.otherProjects.forEach { add(it) } })
             put("conversations", buildJsonObject { s.conversations.forEach { (k, v) -> put(k, v) } })
             put("input", s.usage.input); put("cached", s.usage.cached); put("output", s.usage.output)
@@ -116,6 +120,7 @@ class SessionStore(private val dir: File) {
         m.content?.let { put("content", it) }
         m.toolCallId?.let { put("for", it) }
         m.name?.let { put("name", it) }
+        m.raw?.let { put("raw", it) }
         if (m.toolCalls.isNotEmpty()) put("calls", buildJsonArray {
             m.toolCalls.forEach { c -> add(buildJsonObject { put("id", c.id); put("name", c.name); put("arguments", c.arguments); c.extra?.let { put("extra", it) } }) }
         })
@@ -126,7 +131,7 @@ class SessionStore(private val dir: File) {
             val c = e as? JsonObject ?: return@mapNotNull null
             ToolCall(c["id"].textOrNull().orEmpty(), c["name"].textOrNull().orEmpty(), c["arguments"].textOrNull().orEmpty(), c["extra"] as? JsonObject)
         }
-        return ChatMessage(o["role"].textOrNull() ?: return null, o["content"].textOrNull(), o["for"].textOrNull(), o["name"].textOrNull(), calls)
+        return ChatMessage(o["role"].textOrNull() ?: return null, o["content"].textOrNull(), o["for"].textOrNull(), o["name"].textOrNull(), calls, o["raw"] as? JsonArray)
     }
 
     companion object {

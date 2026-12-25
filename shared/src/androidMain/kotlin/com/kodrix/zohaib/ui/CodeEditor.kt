@@ -46,7 +46,7 @@ import kotlinx.coroutines.flow.first
 
 @Composable
 fun CodeEditor(viewModel: TerminalViewModel, viewportId: Int = 0) {
-    val openTabs by viewModel.openTabs.collectAsState()
+    val openTabs = viewModel.shownTabs
     val activeTabIndices by viewModel.activeTabIndices.collectAsState()
     val focusedViewportId by viewModel.focusedViewportId.collectAsState()
     val allDiagnostics by viewModel.languageServers.diagnostics.collectAsState()
@@ -105,7 +105,7 @@ private fun NoFileOpen(viewModel: TerminalViewModel, viewportId: Int, split: Boo
 
 @Composable
 private fun TabStrip(viewModel: TerminalViewModel, viewportId: Int, activeIndex: Int) {
-    val tabs by viewModel.openTabs.collectAsState()
+    val tabs = viewModel.shownTabs
     val state = rememberLazyListState()
     LaunchedEffect(activeIndex) { if (activeIndex >= 0) state.animateScrollToItem(activeIndex) }
     LazyRow(Modifier.fillMaxWidth().height(40.dp).background(Palette.Panel), state = state) {

@@ -117,7 +117,7 @@ private fun problemOr(level: Int) = if (level <= 2) problemColor(level) else Col
 @Composable
 private fun AppLogView(viewModel: TerminalViewModel) {
     val lines by viewModel.logcatOutput.collectAsState()
-    val filter by viewModel.logcatFilter.collectAsState()
+    val filter = viewModel.logcatFilter
     val paused by viewModel.isLogsPaused.collectAsState()
     DisposableEffect(Unit) {
         viewModel.setLogVisible(true)

@@ -31,6 +31,7 @@
 
 ### Fixed
 - Installing over 1.1.2 no longer breaks the terminal.
+- Fast typing no longer loses or swaps letters in the editor.
 - `npm run` passes on its arguments.
 - Creating, renaming or pasting a file never replaces one that is already there.
 - Opening a very large file no longer crashes the app.

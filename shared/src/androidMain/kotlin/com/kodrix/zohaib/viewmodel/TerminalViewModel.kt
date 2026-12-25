@@ -537,8 +537,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     private val _isNpmSearching = MutableStateFlow(false)
     val isNpmSearching = _isNpmSearching.asStateFlow()
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery = _searchQuery.asStateFlow()
+    private val _searchQuery = TypedState("")
+    val searchQuery get() = _searchQuery.shown
 
     fun openExternalBrowser(url: String) {
         try {
@@ -562,8 +562,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun clearBrowserConsole() { _browserConsole.value = emptyList() }
 
-    private val _logcatFilter = MutableStateFlow("")
-    val logcatFilter = _logcatFilter.asStateFlow()
+    private val _logcatFilter = TypedState("")
+    val logcatFilter get() = _logcatFilter.shown
 
     data class UpdateInfo(val version: String, val downloadUrl: String, val releaseNotes: String)
     private val _availableUpdate = MutableStateFlow<UpdateInfo?>(null)
@@ -956,8 +956,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val reveal: Int = 0
     )
 
-    private val _openTabs = MutableStateFlow<List<EditorTab>>(emptyList())
-    val openTabs = _openTabs.asStateFlow()
+    private val _openTabs = TypedState<List<EditorTab>>(emptyList())
+    val openTabs get() = _openTabs.flow
+    /** For the editor itself, see [TypedState]. */
+    val shownTabs get() = _openTabs.shown
     private val _activeTabIndices = MutableStateFlow<Map<Int, Int>>(mapOf(0 to -1))
     val activeTabIndices = _activeTabIndices.asStateFlow()
     private val _focusedViewportId = MutableStateFlow(0)

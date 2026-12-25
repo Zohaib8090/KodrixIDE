@@ -201,7 +201,7 @@ private fun FileRow(
 
 @Composable
 fun SearchContent(viewModel: TerminalViewModel) {
-    val query by viewModel.searchQuery.collectAsState()
+    val query = viewModel.searchQuery
     val project by viewModel.activeProject.collectAsState()
     var results by remember { mutableStateOf<List<ProjectFiles.Match>>(emptyList()) }
     var searched by remember { mutableStateOf("") }

@@ -50,7 +50,7 @@ jobs:
           yes | "$SDKMANAGER_PATH" --licenses > /dev/null || true
           "$SDKMANAGER_PATH" --install "ndk;30.0.14904198" "cmake;3.22.1" > /dev/null
           chmod +x gradlew
-          ./gradlew :androidApp:assembleDebug -Pandroid.injected.build.abi=x86_64 --no-daemon --stacktrace
+          tools/ci/gradle.sh :androidApp:assembleDebug -Pandroid.injected.build.abi=x86_64 --stacktrace
 
       - name: Install the app
         run: |

@@ -53,11 +53,8 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run the unit tests
-        run: ./gradlew :shared:desktopTest --no-daemon --stacktrace
-
-      - name: Build debug APK
-        run: ./gradlew :androidApp:assembleDebug --no-daemon --stacktrace
+      - name: Run the unit tests and build the debug APKs
+        run: tools/ci/gradle.sh :shared:desktopTest :androidApp:assembleDebug --continue
 
       # The ABI splits config in androidApp/build.gradle.kts produces one APK per
       # architecture plus a universal one. Sort them into per-ABI names by matching

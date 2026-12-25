@@ -1,7 +1,6 @@
 package com.kodrix.zohaib.files
 
 import com.kodrix.zohaib.bridge.ZipUtils
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -71,16 +70,16 @@ class ProjectFilesTest {
         assertEquals(name, shown)
     }
 
-    private fun zipOf(vararg entries: Pair<String, String>): ByteArray {
-        val bytes = ByteArrayOutputStream()
-        ZipOutputStream(bytes).use { zip -> for ((name, text) in entries) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() } }
-        return bytes.toByteArray()
+    private fun zipOf(vararg entries: Pair<String, String>): File {
+        val file = File(root, "in.zip")
+        ZipOutputStream(file.outputStream()).use { zip -> for ((name, text) in entries) { zip.putNextEntry(ZipEntry(name)); zip.write(text.toByteArray()); zip.closeEntry() } }
+        return file
     }
 
     @Test fun aProjectSurvivesExportAndImport() {
         file("demo/src/a.js", "hello"); file("demo/.env", "K=1"); file("demo/node_modules/x.js", "no")
-        val zip = ByteArrayOutputStream().also { ZipUtils.zipDirectory(File(root, "demo"), it) }.toByteArray()
-        val name = ZipUtils.importProject(zip.inputStream(), root, "fallback")
+        val zip = File(root, "demo.zip").also { ZipUtils.zipDirectory(File(root, "demo"), it.outputStream()) }
+        val name = ZipUtils.importProject(zip, root, "fallback")
         assertNotEquals("demo", name, "the project that is there must stay")
         assertEquals("hello", File(root, "$name/src/a.js").readText())
         assertTrue(File(root, "$name/.env").exists())
@@ -89,7 +88,7 @@ class ProjectFilesTest {
 
     @Test fun aZipCannotWriteOutsideItsFolder() {
         val projects = File(root, "projects").apply { mkdirs() }
-        assertFails { ZipUtils.importProject(zipOf("p/ok.txt" to "1", "../../evil.txt" to "x").inputStream(), projects, "p") }
+        assertFails { ZipUtils.importProject(zipOf("p/ok.txt" to "1", "../../evil.txt" to "x"), projects, "p") }
         assertFalse(File(root, "evil.txt").exists())
         assertEquals(emptyList(), projects.list().orEmpty().filterNot { it.startsWith(".") })
     }

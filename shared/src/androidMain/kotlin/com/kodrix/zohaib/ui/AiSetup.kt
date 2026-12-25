@@ -183,7 +183,7 @@ private fun Programs(viewModel: TerminalViewModel, uiScale: Float) {
             if (s.progress > 0f && s.progress < 1f) LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), color = Blue, trackColor = Line)
         }
         s.error?.let { Note(it, uiScale, Red) }
-        if (s.signingIn) Note("Finish the sign-in on the page that opened in your browser, then come back here.", uiScale, Body)
+        if (s.signingIn) Note(if (s.pageOpen) "Finish the sign-in on the page that opened in your browser, then come back here." else "Opening the sign-in page…", uiScale, Body)
         if (claude.isSupported && s.busy == null) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             when {
                 s.version == null -> FlatButton("Install SDK", Color(0xFF238636), uiScale) { claude.install() }

@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.kodrix.zohaib.agent.*
 import com.kodrix.zohaib.viewmodel.TerminalViewModel
@@ -37,7 +38,12 @@ import java.util.Locale
 @Composable
 fun AiScreen(viewModel: TerminalViewModel, full: Boolean) {
     val isFull by viewModel.aiFullScreen.collectAsState()
-    if (isFull != full) return // drawn in one place at a time
+    // Drawn in one place at a time. Line height follows each text's size; the theme's is made for bigger text.
+    if (isFull == full) ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 1.4.em)) { AiScreenContent(viewModel, full) }
+}
+
+@Composable
+private fun AiScreenContent(viewModel: TerminalViewModel, full: Boolean) {
     val uiScale by viewModel.uiScale.collectAsState()
     val project by viewModel.activeProject.collectAsState()
     LaunchedEffect(project) { viewModel.openProjectInAgent(project) }

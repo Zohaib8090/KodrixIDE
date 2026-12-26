@@ -96,7 +96,7 @@ def suggestions(path, expected):
     """What the language server answers."""
     out = ""
     for patience in (170, 60):
-        code, out = ssh(f"kodrix complete /data/data/{PKG}/files/projects/{tool}/{path}", patience)
+        code, out = ssh(f"kodrix complete /data/user/0/{PKG}/files/projects/{tool}/{path}", patience)
         if offered(expected, out.splitlines()[1:]):
             return expected
         time.sleep(10)

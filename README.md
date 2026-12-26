@@ -97,14 +97,13 @@ Clone a repo, install npm packages, run Python scripts, compile C files, ask an 
 
 ### Languages in the Marketplace
 
-Every language is installed, compiled, run and used with a library in an automatic test on an Android 14 emulator, and its programs run on an ARM computer under Android's rules for apps.
+An automatic test installs each one on an Android 14 emulator, compiles and runs a program, uses a downloaded library and looks for suggestions in the editor. A second one compiles and runs the same programs on an ARM computer, with only the system calls Android allows an app. Zig and Crystal programs run only in the second, because they don't support the emulator's processor.
 
 | | Languages |
 |---|---|
-| With autocomplete, also for installed libraries | Python, C and C++, Rust, Go, PHP, Lua, Dart, Gleam, Swift |
-| Runs in the terminal, without autocomplete | Ruby, Java, Kotlin, Perl, Elixir, Haskell, Nim, Crystal, Deno, Bun |
-| Experimental | Zig |
-| Autocomplete only | Markdown, TOML |
+| Autocomplete, downloaded libraries included | Python, C and C++, Rust, Go, PHP, Dart |
+| Autocomplete | Lua, Gleam, Swift, Zig (experimental), Markdown, TOML |
+| Runs in the terminal, no autocomplete | Ruby, Java, Kotlin, Perl, Elixir, Haskell, Nim, Crystal, Deno, Bun |
 
 JavaScript, TypeScript, HTML, CSS, JSON and Shell are built in. Crystal, Deno, Bun and Markdown support need a 64-bit phone.
 

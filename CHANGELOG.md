@@ -3,7 +3,9 @@
 ## [2.0.0]
 
 ### More languages
-- Install Python, C and C++, Rust, Go, PHP, Lua, Zig and others from Marketplace, together with their autocomplete. Installed languages can be paused and removed.
+- Install Python, C and C++, Rust, Go, PHP, Lua, Dart, Gleam, Swift and Zig (experimental) from Marketplace, together with their autocomplete. Installed languages can be paused and removed.
+- Ruby, Java, Kotlin, Perl, Elixir, Haskell, Nim, Crystal, Deno and Bun run in the terminal. They have no autocomplete yet.
+- Libraries work too: pip, gem, cargo, go, composer, cpan, mix, nimble, pub and npm download them, and commands they install can be typed in the terminal.
 - Search and install more than 3,000 command line packages from the same place.
 - JavaScript, TypeScript, HTML, CSS, JSON, Shell and Git work without installing anything.
 

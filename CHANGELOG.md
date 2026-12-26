@@ -8,6 +8,7 @@
 - JavaScript, TypeScript, HTML, CSS, JSON, Shell and Git work without installing anything.
 
 ### Editor
+- Run code from the editor: the green button runs the file or what you selected, and the marks beside the line numbers run a `main` function, a `// %%` cell or a code block in a Markdown file.
 - Autocomplete, errors and warnings now follow what you type, and suggestions appear next to the cursor.
 - Undo and redo, a row of symbol keys above the keyboard, and colours for over 20 languages.
 - Closing a file with unsaved changes asks first, and open files come back with their unsaved text after Android stops the app.

@@ -650,10 +650,10 @@ class PtyBridge {
             export TMPDIR="$tmpDir"
             export PREFIX="$usrDir"
             PS1='${'$'}{PWD##*/} ${'$'} '
-            # block <file> <command>: runs a piece of code the editor put in a file of its own,
-            # and removes that file again.
+            # Runs the piece of code the editor prepared last. .build/block names its file (f), which
+            # is removed afterwards, and its command (c).
             block() {
-                ( f="${'$'}1"; trap 'rm -f "${'$'}f"' EXIT; trap 'exit 130' INT TERM; eval "${'$'}2" )
+                ( . "$filesDir/.build/block"; trap 'rm -f "${'$'}f"' EXIT; trap 'exit 130' INT TERM; eval "${'$'}c" )
             }
 
             # ── Safe Mode / Emergency Rollback ────────────────────────────────

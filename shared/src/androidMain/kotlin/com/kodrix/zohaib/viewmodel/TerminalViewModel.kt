@@ -1090,10 +1090,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 file.writeText(program)
+                // Kept out of the typed line, which a phone screen would cut off.
+                java.io.File(getApplication<Application>().filesDir, "${Runner.BUILD_DIR}/block").apply { parentFile?.mkdirs() }
+                    .writeText("f=${ProjectFiles.shellQuote(file.path)}\nc=${ProjectFiles.shellQuote(command.command)}\n")
             } catch (e: java.io.IOException) {
                 return@launch showMessage("The block could not be run: ${e.message}")
             }
-            withContext(Dispatchers.Main) { startCommand("block ${shellPath(file.path)} ${ProjectFiles.shellQuote(command.command)}") }
+            withContext(Dispatchers.Main) { startCommand("block") }
         }
     }
 

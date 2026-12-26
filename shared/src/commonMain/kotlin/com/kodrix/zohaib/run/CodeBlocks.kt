@@ -98,20 +98,20 @@ object CodeBlocks {
      * up to the next such place. A function with empty lines in it stays whole.
      */
     fun around(text: String, cursor: Int): IntRange? {
-        class Line(val start: Int, val end: Int, val text: String) {
-            val opens get() = text.isNotBlank() && !text[0].isWhitespace() && text[0] !in "})]"
+        class Line(val start: Int, val end: Int, val content: String) {
+            val opens get() = content.isNotBlank() && !content[0].isWhitespace() && content[0] !in "})]"
         }
         val lines = mutableListOf<Line>()
         eachLine(text) { _, start, line -> lines += Line(start, start + line.length, line) }
-        fun startsBlock(i: Int) = lines[i].opens && (i == 0 || lines[i - 1].text.isBlank())
+        fun startsBlock(i: Int) = lines[i].opens && (i == 0 || lines[i - 1].content.isBlank())
         val at = lines.indexOfLast { it.start <= cursor }
         if (at < 0) return null
         var first = at
         while (first > 0 && !startsBlock(first)) first--
-        if (!startsBlock(first) && lines[first].text.isBlank()) return null
+        if (!startsBlock(first) && lines[first].content.isBlank()) return null
         var last = first
         while (last + 1 < lines.size && !startsBlock(last + 1)) last++
-        while (last > first && lines[last].text.isBlank()) last--
+        while (last > first && lines[last].content.isBlank()) last--
         // The cursor may stand on the empty lines after the block.
         return lines[first].start until lines[last].end
     }

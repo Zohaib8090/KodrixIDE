@@ -6,9 +6,11 @@ with only the system calls Android allows an app. It says that the packages work
 
     arm-packages.py [tool...]   the named languages or all of them, one container each
 """
+import glob
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -77,13 +79,17 @@ def check(tool, entry, extra):
         with open(f"{folder}/getprop", "w") as f:
             f.write("#!/system/bin/sh\necho 34\n")
         os.chmod(f"{folder}/getprop", 0o755)
+        os.mkdir(f"{folder}/cacerts")
+        for certificate in glob.glob("/etc/ssl/certs/*.0"):
+            shutil.copy(certificate, f"{folder}/cacerts")
         # First freely, so that programs can download what they need, then like an app.
         steps = setup + ["bash /work/programs.sh", "echo '=== LIKE AN APP'",
                          # 435 is clone3, which Android does not allow.
                          "python3 /tools/as_app.py python3 -c 'import ctypes; ctypes.CDLL(None).syscall(435, 0, 0)' || echo LIMITS WORK",
                          "python3 /tools/as_app.py bash /work/programs.sh"]
         out = run(["docker", "run", "--name", name, "--security-opt", "seccomp=unconfined", "-v", f"{folder}:/work:ro", "-v", f"{HERE}:/tools:ro",
-                   "-v", f"{shell}:/bin:ro", "-v", f"{folder}/getprop:/system/bin/getprop:ro", IMAGE, "bash", "-lc", "\n".join(steps)])
+                   "-v", f"{shell}:/bin:ro", "-v", f"{folder}/getprop:/system/bin/getprop:ro",
+                   "-v", f"{folder}/cacerts:/system/etc/security/cacerts:ro", IMAGE, "bash", "-lc", "\n".join(steps)])
         run(["docker", "rm", "-f", name])
     first, _, second = out.partition("=== LIKE AN APP\n")
     lines = []

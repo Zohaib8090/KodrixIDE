@@ -162,6 +162,7 @@ CASES = {
         "run": [("swiftc main.swift -o ~/tmp/main && ~/tmp/main", "swift 6")],
         "pack": "(cd demo && swift build)",
         "library": ("demo/.build/debug/demo", "pi 3.14"),
+        "explain": "U=https://github.com/apple/swift-numerics; S=$(echo ~/versions/swift/*); echo A; git ls-remote $U 2>&1 | head -2; ls -la $S/bin/git*; ls -la ~/usr/bin/git*; ls -la $S/libexec/git-core 2>&1 | grep -i 'remote\\|git ' ; cat $S/bin/git | head -20; echo B; GIT_TRACE=1 $S/bin/git ls-remote $U 2>&1 | head -12; echo C; (unset GIT_EXEC_PATH; GIT_TRACE=1 $S/bin/git ls-remote $U 2>&1 | head -12); echo D; (grep ^export ~/usr/bin/swift > ~/tmp/e; . ~/tmp/e; unset GIT_EXEC_PATH; which git; GIT_TRACE=1 git ls-remote $U 2>&1 | head -12); echo E; (cd demo; GIT_TRACE=1 swift build 2>&1 | head -40)",
         "suggest": [("s1.swift", "uppercased")],
     },
     "ruby": {

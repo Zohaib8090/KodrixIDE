@@ -71,7 +71,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: tools/ci/steps.sh tools/device-tests/packages.py
-      - run: tools/device-tests/json-probe.sh 2>&1 || true
 
   arm:
     runs-on: ubuntu-24.04-arm

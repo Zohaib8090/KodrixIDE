@@ -413,10 +413,11 @@ class LanguageServers(
         /** What may be in well-known files. The JSON server downloads these descriptions itself. */
         val JSON_SCHEMAS = listOf(
             "json/schemaAssociations" to kotlinx.serialization.json.Json.parseToJsonElement(
-                """[{"fileMatch":["package.json"],"uri":"https://www.schemastore.org/package.json"},
-                    {"fileMatch":["tsconfig.json","tsconfig.*.json"],"uri":"https://www.schemastore.org/tsconfig.json"},
-                    {"fileMatch":["jsconfig.json"],"uri":"https://www.schemastore.org/jsconfig.json"},
-                    {"fileMatch":["composer.json"],"uri":"https://getcomposer.org/schema.json"}]"""
+                """{"package.json":["https://www.schemastore.org/package.json"],
+                    "tsconfig.json":["https://www.schemastore.org/tsconfig.json"],
+                    "tsconfig.*.json":["https://www.schemastore.org/tsconfig.json"],
+                    "jsconfig.json":["https://www.schemastore.org/jsconfig.json"],
+                    "composer.json":["https://getcomposer.org/schema.json"]}"""
             )
         )
         val WEB_PACKAGES = listOf("vscode-langservers-extracted")

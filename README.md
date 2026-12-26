@@ -95,6 +95,19 @@ Clone a repo, install npm packages, run Python scripts, compile C files, ask an 
 | Next.js | ✅ Working | Webpack mode, no Turbopack |
 | C / C++ | ✅ Working | Installed from the Marketplace, with `clangd` |
 
+### Languages in the Marketplace
+
+Every language is installed, compiled, run and used with a library in an automatic test on an Android 14 emulator, and its programs run on an ARM computer under Android's rules for apps.
+
+| | Languages |
+|---|---|
+| With autocomplete, also for installed libraries | Python, C and C++, Rust, Go, PHP, Lua, Dart, Gleam, Swift |
+| Runs in the terminal, without autocomplete | Ruby, Java, Kotlin, Perl, Elixir, Haskell, Nim, Crystal, Deno, Bun |
+| Experimental | Zig |
+| Autocomplete only | Markdown, TOML |
+
+JavaScript, TypeScript, HTML, CSS, JSON and Shell are built in. Crystal, Deno, Bun and Markdown support need a 64-bit phone.
+
 ---
 
 ## Architecture

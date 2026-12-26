@@ -156,9 +156,17 @@ def in_editor(path, expected):
     raise AssertionError(f"no {expected} under the cursor")
 
 
+def network():
+    """Where the names the package managers use lead to, here and in the emulator."""
+    for name in ("api.github.com", "github.com"):
+        here = subprocess.run(["getent", "ahostsv4", name], stdout=subprocess.PIPE, text=True).stdout.split("\n")[0]
+        print(name, "runner:", here, "emulator:", sh(f"ping -c1 -W2 {name} 2>&1 | head -1").strip())
+
+
 def main():
     adb("logcat", "-c", "-b", "all")
     r = Report()
+    network()
     r.step("start", lambda: first_start() or leave_welcome())
     r.step("connect", open_ssh)
     if "only" in case:
@@ -166,7 +174,7 @@ def main():
         return r.finish()
     if tool != "web":
         r.step("install", install)
-        if not r.results[-1][1]:
+        if not r.results[-1][1] or case.get("only_installs_here"):
             return r.finish()
     for command, expected in case.get("run", []):
         r.step(f"run {command.split()[0]}", lambda: program(command, expected))

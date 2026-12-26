@@ -113,7 +113,8 @@ CASES = {
         },
         "run": [("php main.php", "php 6")],
         "files_from_web": {"composer.phar": "https://getcomposer.org/download/latest-stable/composer.phar"},
-        "pack": "php composer.phar require psr/log --no-interaction",
+        # From source, because api.github.com is not reachable from the emulator in Actions.
+        "pack": "php composer.phar require psr/log --no-interaction --prefer-source",
         "library": ("php -r 'require \"vendor/autoload.php\"; echo \"psr \", Psr\\Log\\LogLevel::ERROR;'", "psr error"),
         "suggest": [("s2.php", "LogLevel"), ("s1.php", "str_replace")],
         "more": {"s2.php": "<?php\nuse Psr\\Log\\LogLe"},
@@ -124,7 +125,9 @@ CASES = {
             "s1.zig": "const std = @import(\"std\");\npub fn main() void {\n    std.debug.pri",
         },
         "run": [("zig run main.zig", "zig 3")],
-        "explain": "zig env; echo env $?; zig build-exe main.zig; echo build $?; ls -la; ./main; echo main $?; zig build-exe main.zig -target x86_64-linux-musl; ./main; echo musl $?; zig build-exe main.zig -lc; ./main; echo libc $?; zls env; zls --version",
+        # Zig starts programs with fork, which Android refuses 64-bit apps. On ARM there is no fork
+        # and it uses clone, which is allowed: arm-packages.py checks that.
+        "only_installs_here": True,
         "suggest": [("s1.zig", "print")],
     },
     "dart": {
@@ -152,9 +155,13 @@ CASES = {
     "swift": {
         "files": {
             "main.swift": "let v = [1, 2, 3]\nprint(\"swift \\(v.reduce(0, +))\")\n",
+            "demo/Package.swift": "// swift-tools-version:5.9\nimport PackageDescription\nlet package = Package(\n  name: \"demo\",\n  dependencies: [.package(url: \"https://github.com/apple/swift-numerics\", from: \"1.0.0\")],\n  targets: [.executableTarget(name: \"demo\", dependencies: [.product(name: \"RealModule\", package: \"swift-numerics\")])]\n)\n",
+            "demo/Sources/demo/main.swift": "import RealModule\nprint(\"pi \\(Double.cos(0) * Double.pi)\")\n",
             "s1.swift": "let word = \"a\"\nword.upperc",
         },
         "run": [("swiftc main.swift -o ~/tmp/main && ~/tmp/main", "swift 6")],
+        "pack": "(cd demo && swift build)",
+        "library": ("demo/.build/debug/demo", "pi 3.14"),
         "suggest": [("s1.swift", "uppercased")],
     },
     "ruby": {

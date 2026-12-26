@@ -259,5 +259,7 @@ CASES = {
     "toml": {
         "files": {"Cargo.toml": "[package]\nname = \"demo\"\nversion = \"0.1.0\"\ndescrip"},
         "suggest": [("Cargo.toml", "description")],
+        # The part of what LanguageServers.kt tells taplo that this file needs.
+        "settings": {"evenBetterToml": {"schema": {"enabled": True, "catalogs": [], "associations": {".*Cargo\\.toml$": "https://www.schemastore.org/cargo.json"}}}},
     },
 }

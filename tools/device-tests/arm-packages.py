@@ -60,8 +60,6 @@ def check(tool, entry, extra):
                  "export DEBIAN_FRONTEND=noninteractive",
                  "for i in 1 2 3; do apt-get update && apt-get -y -o Dpkg::Options::=--force-confnew dist-upgrade && break; sleep 15; done >$HOME/log 2>&1",
                  f"apt-get install -y {' '.join(packages + ['ca-certificates', 'python'])} >>$HOME/log 2>&1 || {{ tail -5 $HOME/log; exit 9; }}",
-                 # Part of every phone, but not of the container.
-                 "command -v getprop >/dev/null || { printf '#!/system/bin/sh\\necho 30\\n' > $PREFIX/bin/getprop; chmod 755 $PREFIX/bin/getprop; }",
                  "mkdir -p $HOME/tmp && cp -r /work $HOME/work"]
         setup += [f"ln -sf $PREFIX/bin/{b} $PREFIX/bin/{a}" for a, b in links]
         if here and "pack" in case and "files_from_web" not in case:
@@ -73,13 +71,23 @@ def check(tool, entry, extra):
         shell = f"{folder}/system-bin"
         os.mkdir(shell)
         os.symlink("/system/bin/sh", f"{shell}/sh")
+        # Part of every phone, but not of the container.
+        with open(f"{folder}/getprop", "w") as f:
+            f.write("#!/system/bin/sh\necho 34\n")
+        os.chmod(f"{folder}/getprop", 0o755)
         # First freely, so that programs can download what they need, then like an app.
-        steps = setup + ["bash /work/programs.sh", "echo '=== LIKE AN APP'", "python3 /tools/as_app.py bash /work/programs.sh"]
+        steps = setup + ["bash /work/programs.sh", "echo '=== LIKE AN APP'",
+                         # 435 is clone3, which Android does not allow.
+                         "python3 /tools/as_app.py python3 -c 'import ctypes; ctypes.CDLL(None).syscall(435, 0, 0)' || echo LIMITS WORK",
+                         "python3 /tools/as_app.py bash /work/programs.sh"]
         out = run(["docker", "run", "--name", name, "--security-opt", "seccomp=unconfined", "-v", f"{folder}:/work:ro", "-v", f"{HERE}:/tools:ro",
-                   "-v", f"{shell}:/bin:ro", IMAGE, "bash", "-lc", "\n".join(steps)])
+                   "-v", f"{shell}:/bin:ro", "-v", f"{folder}/getprop:/system/bin/getprop:ro",
+                   "-e", "LSP_SETTINGS=" + json.dumps(case.get("settings", {})), IMAGE, "bash", "-lc", "\n".join(steps)])
         run(["docker", "rm", "-f", name])
     first, _, second = out.partition("=== LIKE AN APP\n")
     lines = []
+    if "LIMITS WORK" not in out:
+        lines.append(f"FAIL  {tool}: Android's limits were not in place, so running as an app proves nothing")
     for where, out in (("", first), (", as an app", second)):
         parts = re.split(r"=== \d+\n", out)[1:]
         for i, (command, expected) in enumerate(tests):

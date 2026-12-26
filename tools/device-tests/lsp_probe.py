@@ -15,6 +15,7 @@ before = text[:offset]
 uri, root = "file://" + path, "file://" + os.getcwd()
 server = subprocess.Popen(sys.argv[5:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 answers = {}
+settings = json.loads(os.environ.get("LSP_SETTINGS") or "{}")
 
 
 def send(message):
@@ -37,7 +38,7 @@ def listen():
         message = json.loads(server.stdout.read(length))
         if "method" in message and "id" in message:
             items = (message.get("params") or {}).get("items") or []
-            send({"id": message["id"], "result": [None] * len(items) if message["method"] == "workspace/configuration" else None})
+            send({"id": message["id"], "result": [settings.get(i.get("section")) for i in items] if message["method"] == "workspace/configuration" else None})
         elif "id" in message:
             answers[message["id"]] = message
 
@@ -53,11 +54,9 @@ def ask(number, method, params, patience):
 threading.Thread(target=listen, daemon=True).start()
 completion = {"completionItem": {"snippetSupport": True}, "contextSupport": True}
 if not ask(1, "initialize", {"processId": os.getpid(), "rootUri": root, "workspaceFolders": [{"uri": root, "name": "work"}],
-                             "capabilities": {"textDocument": {"completion": completion}}}, 60):
+                             "capabilities": {"workspace": {"workspaceFolders": True, "configuration": bool(settings)}, "textDocument": {"completion": completion}}}, 60):
     sys.exit(f"the server did not start (exit code {server.poll()})")
 send({"method": "initialized", "params": {}})
-for method, params in json.loads(os.environ.get("LSP_AFTERWARDS", "[]")):
-    send({"method": method, "params": params})
 send({"method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}})
 place = {"line": before.count("\n"), "character": len(before) - before.rfind("\n") - 1}
 labels = []

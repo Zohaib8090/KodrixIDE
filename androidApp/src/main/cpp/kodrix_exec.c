@@ -31,8 +31,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <utime.h>
 
 extern char **environ;
 
@@ -70,6 +72,17 @@ typedef DIR *(*opendir_fn)(const char *);
 typedef char *(*realpath_fn)(const char *, char *);
 typedef int (*stat64_fn)(const char *, struct stat64 *);
 typedef int (*fstatat64_fn)(int, const char *, struct stat64 *, int);
+typedef void *(*dlopen_fn)(const char *, int);
+typedef int (*path_fn)(const char *);
+typedef int (*path_mode_fn)(const char *, mode_t);
+typedef int (*two_paths_fn)(const char *, const char *);
+typedef int (*mkdirat_fn)(int, const char *, mode_t);
+typedef int (*fchmodat_fn)(int, const char *, mode_t, int);
+typedef int (*unlinkat_fn)(int, const char *, int);
+typedef int (*renameat_fn)(int, const char *, int, const char *);
+typedef int (*utimensat_fn)(int, const char *, const struct timespec[2], int);
+typedef int (*utimes_fn)(const char *, const struct timeval[2]);
+typedef int (*utime_fn)(const char *, const struct utimbuf *);
 
 static execve_fn real_execve;
 static posix_spawn_fn real_posix_spawn;
@@ -97,6 +110,23 @@ static fopen_fn real_fopen64;
 static stat64_fn real_stat64;
 static stat64_fn real_lstat64;
 static fstatat64_fn real_fstatat64;
+// Loading plugins (Perl and Erlang modules) and everything a package manager does to files.
+static dlopen_fn real_dlopen;
+static path_fn real_rmdir;
+static path_fn real_unlink;
+static path_fn real_chdir;
+static path_mode_fn real_mkdir;
+static path_mode_fn real_chmod;
+static two_paths_fn real_rename;
+static two_paths_fn real_symlink;
+static two_paths_fn real_link;
+static mkdirat_fn real_mkdirat;
+static fchmodat_fn real_fchmodat;
+static unlinkat_fn real_unlinkat;
+static renameat_fn real_renameat;
+static utimensat_fn real_utimensat;
+static utimes_fn real_utimes;
+static utime_fn real_utime;
 static volatile int resolved;
 static void kodrix_exec_resolve(void);
 #define ENSURE() do { if (!resolved) kodrix_exec_resolve(); } while (0)
@@ -691,6 +721,102 @@ char *realpath(const char *path, char *resolved) {
     return real_realpath(redirect(path, buf, sizeof(buf)), resolved);
 }
 
+void *dlopen(const char *path, int flags) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_dlopen(redirect(path, buf, sizeof(buf)), flags);
+}
+
+int rmdir(const char *path) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_rmdir(redirect(path, buf, sizeof(buf)));
+}
+
+int unlink(const char *path) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_unlink(redirect(path, buf, sizeof(buf)));
+}
+
+int chdir(const char *path) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_chdir(redirect(path, buf, sizeof(buf)));
+}
+
+int mkdir(const char *path, mode_t mode) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_mkdir(redirect(path, buf, sizeof(buf)), mode);
+}
+
+int chmod(const char *path, mode_t mode) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_chmod(redirect(path, buf, sizeof(buf)), mode);
+}
+
+int mkdirat(int dirfd, const char *path, mode_t mode) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_mkdirat(dirfd, redirect(path, buf, sizeof(buf)), mode);
+}
+
+int fchmodat(int dirfd, const char *path, mode_t mode, int flags) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_fchmodat(dirfd, redirect(path, buf, sizeof(buf)), mode, flags);
+}
+
+int unlinkat(int dirfd, const char *path, int flags) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_unlinkat(dirfd, redirect(path, buf, sizeof(buf)), flags);
+}
+
+int utimensat(int dirfd, const char *path, const struct timespec times[2], int flags) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_utimensat(dirfd, redirect(path, buf, sizeof(buf)), times, flags);
+}
+
+int utimes(const char *path, const struct timeval times[2]) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_utimes(redirect(path, buf, sizeof(buf)), times);
+}
+
+int utime(const char *path, const struct utimbuf *times) {
+    ENSURE();
+    char buf[PATH_MAX];
+    return real_utime(redirect(path, buf, sizeof(buf)), times);
+}
+
+int rename(const char *from, const char *to) {
+    ENSURE();
+    char a[PATH_MAX], b[PATH_MAX];
+    return real_rename(redirect(from, a, sizeof(a)), redirect(to, b, sizeof(b)));
+}
+
+int symlink(const char *from, const char *to) {
+    ENSURE();
+    char a[PATH_MAX], b[PATH_MAX];
+    return real_symlink(redirect(from, a, sizeof(a)), redirect(to, b, sizeof(b)));
+}
+
+int link(const char *from, const char *to) {
+    ENSURE();
+    char a[PATH_MAX], b[PATH_MAX];
+    return real_link(redirect(from, a, sizeof(a)), redirect(to, b, sizeof(b)));
+}
+
+int renameat(int fromfd, const char *from, int tofd, const char *to) {
+    ENSURE();
+    char a[PATH_MAX], b[PATH_MAX];
+    return real_renameat(fromfd, redirect(from, a, sizeof(a)), tofd, redirect(to, b, sizeof(b)));
+}
+
 // dlsym is not async-signal-safe, so resolution normally happens in the constructor,
 // before any fork(). ENSURE() only covers hooks called by other libraries' constructors
 // that run before ours.
@@ -719,6 +845,22 @@ static void kodrix_exec_resolve(void) {
     real_stat64 = (stat64_fn)dlsym(RTLD_NEXT, "stat64");
     real_lstat64 = (stat64_fn)dlsym(RTLD_NEXT, "lstat64");
     real_fstatat64 = (fstatat64_fn)dlsym(RTLD_NEXT, "fstatat64");
+    real_dlopen = (dlopen_fn)dlsym(RTLD_NEXT, "dlopen");
+    real_rmdir = (path_fn)dlsym(RTLD_NEXT, "rmdir");
+    real_unlink = (path_fn)dlsym(RTLD_NEXT, "unlink");
+    real_chdir = (path_fn)dlsym(RTLD_NEXT, "chdir");
+    real_mkdir = (path_mode_fn)dlsym(RTLD_NEXT, "mkdir");
+    real_chmod = (path_mode_fn)dlsym(RTLD_NEXT, "chmod");
+    real_rename = (two_paths_fn)dlsym(RTLD_NEXT, "rename");
+    real_symlink = (two_paths_fn)dlsym(RTLD_NEXT, "symlink");
+    real_link = (two_paths_fn)dlsym(RTLD_NEXT, "link");
+    real_mkdirat = (mkdirat_fn)dlsym(RTLD_NEXT, "mkdirat");
+    real_fchmodat = (fchmodat_fn)dlsym(RTLD_NEXT, "fchmodat");
+    real_unlinkat = (unlinkat_fn)dlsym(RTLD_NEXT, "unlinkat");
+    real_renameat = (renameat_fn)dlsym(RTLD_NEXT, "renameat");
+    real_utimensat = (utimensat_fn)dlsym(RTLD_NEXT, "utimensat");
+    real_utimes = (utimes_fn)dlsym(RTLD_NEXT, "utimes");
+    real_utime = (utime_fn)dlsym(RTLD_NEXT, "utime");
     resolved = 1;
 }
 

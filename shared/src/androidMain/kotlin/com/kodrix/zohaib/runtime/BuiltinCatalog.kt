@@ -164,7 +164,7 @@ object BuiltinCatalog {
         "languages": { "pl": "perl", "pm": "perl" },
         "binaries": ["perl", "cpan"],
         "verify": { "command": ["%install%/bin/perl", "--version"] },
-        "versions": [ { "packages": ["perl"] } ]
+        "versions": [ { "packages": ["perl", "make"], "versionPackage": "perl" } ]
       },
       "elixir": {
         "displayName": "Elixir", "category": "Runtime", "icon": "elixir.png",

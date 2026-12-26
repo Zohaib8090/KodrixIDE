@@ -166,7 +166,7 @@ object RuntimeExec {
 
     /** Package managers, and where in the install dir they put the commands of what they install. */
     val COMMAND_DIRS = mapOf(
-        "pip" to "bin", "pip3" to "bin", "gem" to "gems/bin", "bundle" to "gems/bin", "cargo" to "cargo-home/bin", "go" to "gopath/bin",
+        "pip" to "bin", "pip3" to "bin", "gem" to "gems/bin", "bundle" to "gems/bin", "cargo" to "cargo-home/bin", "go" to "gopath/bin", "cpan" to "bin",
     )
 
     /**

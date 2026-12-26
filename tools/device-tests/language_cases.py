@@ -102,8 +102,8 @@ CASES = {
             "s1.lua": "string.form",
             "s2.lua": "local u = require('util')\nu.doub",
         },
-        "run": [("lua main.lua", "lua 3")],
-        "library": ("lua lib.lua", "double 42"),
+        "run": [("lua main.lua", "lua\t3")],
+        "library": ("lua lib.lua", "double\t42"),
         "suggest": [("s1.lua", "format"), ("s2.lua", "double")],
     },
     "php": {
@@ -115,7 +115,7 @@ CASES = {
         "files_from_web": {"composer.phar": "https://getcomposer.org/download/latest-stable/composer.phar"},
         "pack": "php composer.phar require psr/log --no-interaction",
         "library": ("php -r 'require \"vendor/autoload.php\"; echo \"psr \", Psr\\Log\\LogLevel::ERROR;'", "psr error"),
-        "suggest": [("s1.php", "str_replace"), ("s2.php", "LogLevel")],
+        "suggest": [("s2.php", "LogLevel"), ("s1.php", "str_replace")],
         "more": {"s2.php": "<?php\nuse Psr\\Log\\LogLe"},
     },
     "zig": {
@@ -146,7 +146,7 @@ CASES = {
         },
         "run": [("gleam run", "GLEAM OK")],
         "suggest": [("src/s1.gleam", "println")],
-        "more": {"src/s1.gleam": "import gleam/io\n\npub fn a() {\n  io.printl"},
+        "more": {"src/s1.gleam": "import gleam/io\n\npub fn a() {\n  io.print¦\n}"},
     },
     "swift": {
         "files": {
@@ -164,7 +164,8 @@ CASES = {
         "run": [("ruby main.rb", "ruby 6")],
         "pack": "gem install rainbow",
         "library": ("ruby lib.rb", "gem true"),
-        "commands": ("gem install lolcat && echo tool | lolcat -f", "t"),
+        "commands": ("gem install lolcat && lolcat --version", "lolcat 1"),
+        "explain": "gem env; gem list; ruby -e 'p Gem.path, Gem::Specification.dirs, Dir.glob(%q(*), base: Gem::Specification.dirs[0]).size'; ls -la ~/versions/ruby/*/gems/specifications; grep export ~/usr/bin/ruby",
     },
     "java": {
         "files": {
@@ -217,6 +218,7 @@ CASES = {
         "library": ("nim c -r --hints:off --nimcache:$HOME/tmp/nim2 -o:$HOME/tmp/lib lib.nim", "stew 01ff"),
     },
     "crystal": {
+        "only": "aarch64",  # there is no package for the emulator's processor; arm-packages.py runs it
         "files": {
             "main.cr": "puts \"crystal #{[1, 2, 3].sum}\"\n",
             "shard.yml": "name: demo\nversion: 0.1.0\ndependencies:\n  radix:\n    github: luislavena/radix\n",
@@ -244,7 +246,7 @@ CASES = {
         "library": ("bun run lib.ts", "year 2020"),
     },
     "markdown": {
-        "files": {"s1.md": "# First part\n\ntext\n\n[see](#fir", "other.md": "# Other\n"},
+        "files": {"s1.md": "# Notes\n\n## First part\n\ntext\n\n[see](#fir", "other.md": "# Other\n"},
         "suggest": [("s1.md", "first-part|First part|#first-part")],
     },
     "toml": {

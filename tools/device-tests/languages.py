@@ -68,7 +68,7 @@ def open_ssh():
 
 def write_files(files):
     for path, text in files.items():
-        push(f"{root}/{path}", text)
+        push(f"{root}/{path}", text.replace("¦", ""))
 
 
 def install():
@@ -80,11 +80,21 @@ def install():
     return f"{last}, {size[0] if size else '?'} MB"
 
 
+def unavailable():
+    code, out = ssh(f"kodrix install {tool}", 300)
+    if "No installable version" not in out:
+        raise AssertionError(out.strip()[-700:])
+    return f"only for {case['only']}"
+
+
 def program(command, expected, timeout=600):
     began = time.time()
     code, out = ssh(f"mkdir -p ~/tmp; cd ~/projects/{tool} && {{ {command}; }}", timeout)
     if expected not in out:
-        raise AssertionError(f"`{command}` ended with {code}: {out.strip()[-900:]}")
+        if "explain" in case:
+            print(ssh(f"cd ~/projects/{tool}; {case['explain']}")[1])
+        refused = [l for l in adb("logcat", "-d", "-b", "all").splitlines() if "type=1326" in l or "seccomp" in l.lower()][-2:]
+        raise AssertionError(f"`{command}` ended with {code}: {out.strip()[-900:]} {refused or ''}")
     return f"{time.time() - began:.0f} s"
 
 
@@ -92,11 +102,18 @@ def offered(expected, labels):
     return any(l.strip().lstrip("•").strip().startswith(e) for e in expected.split("|") for l in labels)
 
 
+def around_cursor(path):
+    """The text before and after the cursor, which is at the end unless the case marks it."""
+    before, _, after = {**case["files"], **case.get("more", {})}[path].partition("¦")
+    return before, after
+
+
 def suggestions(path, expected):
     """What the language server answers."""
+    at = len(around_cursor(path)[0])
     out = ""
     for patience in (170, 60):
-        code, out = ssh(f"kodrix complete /data/user/0/{PKG}/files/projects/{tool}/{path}", patience)
+        code, out = ssh(f"kodrix complete /data/user/0/{PKG}/files/projects/{tool}/{path} {at}", patience)
         if offered(expected, out.splitlines()[1:]):
             return expected
         time.sleep(10)
@@ -106,10 +123,10 @@ def suggestions(path, expected):
 
 def in_editor(path, expected):
     """Opens the file, types its last two letters and looks for the list under the cursor."""
-    text = {**case["files"], **case.get("more", {})}[path]
+    text, after = around_cursor(path)
     sh(f"am force-stop {PKG}")
     full = f"/data/user/0/{PKG}/files/projects/{tool}/{path}"
-    push(f"{root}/{path}", text[:-2])
+    push(f"{root}/{path}", text[:-2] + after)
     push("files/open_files.json", json.dumps({"files": [{"path": full, "cursor": len(text) - 2}], "active": 0}))
     launch()
     name = path.split("/")[-1]
@@ -122,6 +139,8 @@ def in_editor(path, expected):
         tap_at(w // 2, int(h * 0.45), wait=2)  # below the text: the cursor goes to its last line
         if "mInputShown=true" in sh("dumpsys input_method"):
             break
+    for _ in range(after.count("\n")):
+        key("DPAD_UP")
     key("MOVE_END")
     end = time.time() + 150
     while time.time() < end:
@@ -140,6 +159,9 @@ def main():
     r = Report()
     r.step("start", lambda: first_start() or leave_welcome())
     r.step("connect", open_ssh)
+    if "only" in case:
+        r.step("says it is not available", unavailable)
+        return r.finish()
     if tool != "web":
         r.step("install", install)
         if not r.results[-1][1]:

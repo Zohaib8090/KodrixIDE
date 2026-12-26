@@ -326,6 +326,7 @@ class BinaryManager(private val context: Context) {
             if (!installDir.isDirectory) return@forEach
             ensureClangConfig(installDir)
             ensureSwiftLibs(installDir)
+            ensureCertificates(installDir)
             // Programs built for Termux want its tmp folder, which here is this one.
             File(installDir, "tmp").mkdirs()
             val manifest = RuntimeManifest.readFrom(installDir)
@@ -439,8 +440,25 @@ class BinaryManager(private val context: Context) {
                     android.system.Os.symlink(f.absolutePath, link.absolutePath)
                 }
             }
+            // Programs that swiftc builds look for these too; the terminal has this folder on its library path.
+            val shared = File(filesDir, "usr/swift-libs")
+            java.nio.file.Files.deleteIfExists(shared.toPath())
+            android.system.Os.symlink(dst.absolutePath, shared.absolutePath)
         } catch (e: Exception) {
             Log.w(TAG, "Could not set up the Swift libraries in ${installDir.name}: ${e.message}")
+        }
+    }
+
+    /** Programs built for Termux read its certificate file; give them the one made from Android's own. */
+    private fun ensureCertificates(installDir: File) {
+        val expected = File(installDir, "etc/tls/cert.pem")
+        if (expected.exists()) return
+        try {
+            expected.parentFile?.mkdirs()
+            java.nio.file.Files.deleteIfExists(expected.toPath())
+            android.system.Os.symlink(File(filesDir, "usr/etc/cacert.pem").absolutePath, expected.absolutePath)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not set up the certificates in ${installDir.name}: ${e.message}")
         }
     }
 
@@ -1095,6 +1113,7 @@ class BinaryManager(private val context: Context) {
                 TermuxRepo.rewriteShebangs(destDir)
                 ensureClangConfig(destDir)
                 ensureSwiftLibs(destDir)
+                ensureCertificates(destDir)
                 File(destDir, "tmp").mkdirs()
                 return@withContext pkgs.map { "${it.name}=${it.version}" } to rootBinaries
             } catch (e: Exception) {

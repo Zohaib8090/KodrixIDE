@@ -67,6 +67,8 @@ def check(tool, entry, extra):
         programs = [f"echo '=== {i}'; {env} sh -c {quoted(c)} 2>&1" for i, (c, _) in enumerate(tests)]
         with open(f"{folder}/programs.sh", "w") as f:
             f.write("cd $HOME/work\n" + "\n".join(programs) + "\n")
+        with open(f"{folder}/settings.json", "w") as f:
+            json.dump(case.get("settings", {}), f)
         # /bin leads to /system/bin on a phone.
         shell = f"{folder}/system-bin"
         os.mkdir(shell)
@@ -81,8 +83,7 @@ def check(tool, entry, extra):
                          "python3 /tools/as_app.py python3 -c 'import ctypes; ctypes.CDLL(None).syscall(435, 0, 0)' || echo LIMITS WORK",
                          "python3 /tools/as_app.py bash /work/programs.sh"]
         out = run(["docker", "run", "--name", name, "--security-opt", "seccomp=unconfined", "-v", f"{folder}:/work:ro", "-v", f"{HERE}:/tools:ro",
-                   "-v", f"{shell}:/bin:ro", "-v", f"{folder}/getprop:/system/bin/getprop:ro",
-                   "-e", "LSP_SETTINGS=" + json.dumps(case.get("settings", {})), IMAGE, "bash", "-lc", "\n".join(steps)])
+                   "-v", f"{shell}:/bin:ro", "-v", f"{folder}/getprop:/system/bin/getprop:ro", IMAGE, "bash", "-lc", "\n".join(steps)])
         run(["docker", "rm", "-f", name])
     first, _, second = out.partition("=== LIKE AN APP\n")
     lines = []

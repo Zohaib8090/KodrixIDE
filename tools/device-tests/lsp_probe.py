@@ -15,7 +15,7 @@ before = text[:offset]
 uri, root = "file://" + path, "file://" + os.getcwd()
 server = subprocess.Popen(sys.argv[5:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 answers = {}
-settings = json.loads(os.environ.get("LSP_SETTINGS") or "{}")
+settings = json.load(open("/work/settings.json"))
 
 
 def send(message):

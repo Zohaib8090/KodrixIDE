@@ -311,7 +311,9 @@ class LanguageServers(
         }
         client.onExit = { serverEnded(launch, ext, session) }
 
-        val problem = if (client.start()) session.start(project.absolutePath, android.os.Process.myPid(), if (ext in JSON_FILES) JSON_SCHEMAS else emptyList(), client.settings.isNotEmpty()) else "it could not be started"
+        val problem = if (client.start()) session.start(project.absolutePath, android.os.Process.myPid(), if (ext in JSON_FILES) JSON_SCHEMAS else emptyList(), client.settings.isNotEmpty(),
+            // Asked before it has read PHP's own functions, Intelephense answers with nothing and keeps to that answer.
+            readyWith = if (ext == "php") "indexingEnded" else null) else "it could not be started"
         if (problem != null) {
             session.stop()
             failures.merge(launch.key, 1, Int::plus)

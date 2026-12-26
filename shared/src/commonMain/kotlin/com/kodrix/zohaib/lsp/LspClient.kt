@@ -5,6 +5,9 @@ import com.kodrix.zohaib.platform.logError
 import com.kodrix.zohaib.platform.logInfo
 import com.kodrix.zohaib.platform.executeCommand
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.*
 import kotlinx.serialization.json.*
 import java.io.BufferedInputStream
@@ -33,6 +36,13 @@ class LspClient(
 
     /** What to answer when the server asks for its settings, by section name. */
     var settings: Map<String, JsonElement> = emptyMap()
+
+    /** Names of the other notifications the server has sent. */
+    private val announced = MutableStateFlow<Set<String>>(emptySet())
+
+    override suspend fun waitFor(method: String) {
+        announced.first { method in it }
+    }
 
     var onDiagnosticsReceived: ((PublishDiagnosticsParams) -> Unit)? = null
     /** The server ended by itself, for example because it crashed. */
@@ -154,6 +164,8 @@ class LspClient(
                 } else if (method == "textDocument/publishDiagnostics") {
                     val params = json.decodeFromJsonElement<PublishDiagnosticsParams>(element["params"]!!)
                     onDiagnosticsReceived?.invoke(params)
+                } else {
+                    announced.update { it + method }
                 }
             }
         } catch (e: Exception) {

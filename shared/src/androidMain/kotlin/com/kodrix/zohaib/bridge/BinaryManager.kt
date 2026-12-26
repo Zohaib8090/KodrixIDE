@@ -445,6 +445,18 @@ class BinaryManager(private val context: Context) {
                     android.system.Os.symlink(f.absolutePath, link.absolutePath)
                 }
             }
+            // Swift's package manager takes GIT_EXEC_PATH away from the git it starts, and without it
+            // the app's git can't find its helper for https. Give it back.
+            val git = File(installDir, "bin/git")
+            java.nio.file.Files.deleteIfExists(git.toPath())
+            git.writeText("""
+                #!/system/bin/sh
+                unset LD_PRELOAD KODRIX_USR
+                export LD_LIBRARY_PATH="${File(filesDir, "lib").absolutePath}"
+                export GIT_EXEC_PATH="${context.applicationInfo.nativeLibraryDir}"
+                exec "${File(filesDir, "usr/bin/git").absolutePath}" "${'$'}@"
+            """.trimIndent() + "\n")
+            git.setExecutable(true)
         } catch (e: Exception) {
             Log.w(TAG, "Could not set up the Swift libraries in ${installDir.name}: ${e.message}")
         }

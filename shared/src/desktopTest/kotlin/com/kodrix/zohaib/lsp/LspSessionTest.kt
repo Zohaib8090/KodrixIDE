@@ -10,8 +10,7 @@ class LspSessionTest {
     private class FakeServer : LspConnection {
         val messages = CopyOnWriteArrayList<Pair<String, JsonObject>>()
         var answers = true
-        /** Like Intelephense on its first start: a file opened too early is not known until it is opened again. */
-        var losesFirstOpen = false
+        val ready = CompletableDeferred<Unit>()
 
         override suspend fun sendRequest(method: String, params: JsonElement): JsonObject? {
             messages += method to params.jsonObject
@@ -19,12 +18,13 @@ class LspSessionTest {
             return Json.parseToJsonElement(
                 when (method) {
                     "initialize" -> """{"result":{"capabilities":{"completionProvider":{"triggerCharacters":["."]}}}}"""
-                    else -> if (losesFirstOpen && messages.count { it.first.endsWith("didOpen") } < 2) """{"result":{"items":[]}}""" else """{"result":{"items":[{"label":"log"},{"broken":true},{"label":"warn"}]}}"""
+                    else -> """{"result":{"items":[{"label":"log"},{"broken":true},{"label":"warn"}]}}"""
                 }
             ).jsonObject
         }
 
         override fun sendNotification(method: String, params: JsonElement) { messages += method to params.jsonObject }
+        override suspend fun waitFor(method: String) = ready.await()
         override fun stop() {}
 
         fun names() = messages.map { it.first.substringAfter('/') }
@@ -67,22 +67,14 @@ class LspSessionTest {
         assertEquals("console.", sent)
     }
 
-    @Test fun opensAFileAgainThatTheServerLost() {
-        server.losesFirstOpen = true
-        runBlocking {
-            val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-            try {
-                withTimeout(5_000) {
-                    val session = LspSession(server, scope, listOf(20))
-                    session.start("/p", 1)
-                    session.open("/p/a.js", "javascript", "console.")
-                    while (session.complete("/p/a.js", "console.", 8).isEmpty()) delay(10)
-                }
-            } finally {
-                scope.cancel()
-            }
-        }
-        assertEquals(listOf("didOpen", "didClose", "didOpen"), server.names().filter { it == "didOpen" || it == "didClose" })
+    @Test fun waitsForServersThatSayWhenTheyAreReady() = withSession { session ->
+        session.start("/p", 1, readyWith = "indexingEnded")
+        session.open("/p/a.php", "php", "str_")
+        delay(50)
+        assertFalse("didOpen" in server.names())
+        server.ready.complete(Unit)
+        assertEquals(listOf("log", "warn"), session.complete("/p/a.php", "str_", 4).map { it.label })
+        assertTrue("didOpen" in server.names())
     }
 
     @Test fun versionsOnlyGoUp() = withSession { session ->

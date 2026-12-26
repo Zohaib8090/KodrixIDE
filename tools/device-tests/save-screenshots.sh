@@ -21,11 +21,13 @@ for p in glob.glob(sys.argv[1] + "/*.png"):
     im.save(os.path.join(sys.argv[2], os.path.basename(p)[:-4] + ".jpg"), quality=80)
 PY
 cd "$work"
+git config user.name "Zohaib Baig"; git config user.email "zohaibbaig144@gmail.com"
 git add -A
-git -c user.name="Zohaib Baig" -c user.email="zohaibbaig144@gmail.com" commit -qm "Screenshots of ${GITHUB_SHA:0:7}"
+git commit -qm "Screenshots of ${GITHUB_SHA:0:7}"
 # Another run may have added its pictures in the meantime.
-for _ in 1 2 3; do
+for _ in $(seq 12); do
   git push -q origin test-screenshots && exit 0
-  git pull -q --rebase origin test-screenshots
+  sleep $((RANDOM % 8))
+  git pull -q --rebase origin test-screenshots || true
 done
 exit 1

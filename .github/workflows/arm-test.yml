@@ -1,0 +1,46 @@
+name: Test the languages on ARM
+
+# Phones are ARM and the emulator is not. This compiles and runs a small program of every language
+# on an ARM computer, with the packages Marketplace uses and only the system calls Android allows.
+on:
+  push:
+    branches:
+      - fixes-2.0
+      - "test-languages**"
+    paths:
+      - ".github/workflows/arm-test.yml"
+      - "tools/device-tests/arm-packages.py"
+      - "tools/device-tests/as_app.py"
+      - "tools/device-tests/lsp_probe.py"
+      - "tools/device-tests/language_cases.py"
+      - "shared/src/androidMain/kotlin/com/kodrix/zohaib/runtime/BuiltinCatalog.kt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tools:
+          - node python lua php
+          - c zig
+          - rust go
+          - dart gleam elixir
+          - swift
+          - ruby perl nim crystal
+          - java kotlin
+          - haskell
+          - deno bun markdown toml
+    name: arm ${{ matrix.tools }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/ci/steps.sh tools/device-tests/arm-packages.py ${{ matrix.tools }}

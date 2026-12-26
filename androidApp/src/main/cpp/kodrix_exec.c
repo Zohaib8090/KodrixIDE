@@ -397,6 +397,9 @@ static int build_plan(const char *path, char *const argv[], char *const envp[], 
     if (path == NULL || argv == NULL) return -1;
     const char *p = redirect(path, pl->redir, sizeof(pl->redir));
     if (p != path) p = system_fallback(path, p, pl->fallback, sizeof(pl->fallback));
+    // Before Android 10 there is no /bin, and never a /usr/bin.
+    else if ((strncmp(path, "/bin/", 5) == 0 || strncmp(path, "/usr/bin/", 9) == 0) && real_access(path, F_OK) != 0)
+        p = remap_interp(path, pl->fallback, sizeof(pl->fallback));
     if (make_absolute(p, pl->abs, sizeof(pl->abs)) != 0) return -1;
 
     size_t argc = 0;

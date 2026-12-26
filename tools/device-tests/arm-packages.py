@@ -15,13 +15,11 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(__file__))
-import android_seccomp
 from language_cases import CASES
 
 SOURCE = "shared/src/androidMain/kotlin/com/kodrix/zohaib/runtime/BuiltinCatalog.kt"
 IMAGE = "termux/termux-docker:aarch64"
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROFILE = "/tmp/android-seccomp.json"
 
 
 def run(args, timeout=1500):
@@ -66,15 +64,21 @@ def check(tool, entry, extra):
                  "command -v getprop >/dev/null || { printf '#!/system/bin/sh\\necho 30\\n' > $PREFIX/bin/getprop; chmod 755 $PREFIX/bin/getprop; }",
                  "mkdir -p $HOME/tmp && cp -r /work $HOME/work"]
         setup += [f"ln -sf $PREFIX/bin/{b} $PREFIX/bin/{a}" for a, b in links]
-        programs = ["cd $HOME/work"] + [f"echo '=== {i}'; {env} sh -c {quoted(c)} 2>&1" for i, (c, _) in enumerate(tests)]
-        mounts = ["-v", f"{folder}:/work:ro", "-v", f"{HERE}:/tools:ro"]
-        # First without the filter, so that programs can download what they need, then as an app.
-        first = run(["docker", "run", "--name", name, "--security-opt", "seccomp=unconfined", *mounts, IMAGE, "bash", "-lc", "\n".join(setup + programs)])
-        run(["docker", "commit", name, name])
-        second = run(["docker", "run", "--rm", "--user", "1000:1000", "--security-opt", f"seccomp={PROFILE}", "--security-opt", "no-new-privileges",
-                      *mounts, "--entrypoint", "/data/data/com.termux/files/usr/bin/bash", name, "-lc", "\n".join(programs)])
+        if here and "pack" in case and "files_from_web" not in case:
+            setup.append(f"(cd $HOME/work && {env} sh -c {quoted(case['pack'])}) >/dev/null 2>&1")
+        programs = [f"echo '=== {i}'; {env} sh -c {quoted(c)} 2>&1" for i, (c, _) in enumerate(tests)]
+        with open(f"{folder}/programs.sh", "w") as f:
+            f.write("cd $HOME/work\n" + "\n".join(programs) + "\n")
+        # /bin leads to /system/bin on a phone.
+        shell = f"{folder}/system-bin"
+        os.mkdir(shell)
+        os.symlink("/system/bin/sh", f"{shell}/sh")
+        # First freely, so that programs can download what they need, then like an app.
+        steps = setup + ["bash /work/programs.sh", "echo '=== LIKE AN APP'", "python3 /tools/as_app.py bash /work/programs.sh"]
+        out = run(["docker", "run", "--name", name, "--security-opt", "seccomp=unconfined", "-v", f"{folder}:/work:ro", "-v", f"{HERE}:/tools:ro",
+                   "-v", f"{shell}:/bin:ro", IMAGE, "bash", "-lc", "\n".join(steps)])
         run(["docker", "rm", "-f", name])
-        run(["docker", "rmi", "-f", name])
+    first, _, second = out.partition("=== LIKE AN APP\n")
     lines = []
     for where, out in (("", first), (", as an app", second)):
         parts = re.split(r"=== \d+\n", out)[1:]
@@ -92,8 +96,6 @@ def main():
     tools = json.loads(source.split('"""')[1])
     extra = {k: re.findall(r'"([^"]+)"', v) for k, v in re.findall(r'"(\w+)" to listOf\(([^)]*)\)', source)}
     subprocess.run(["docker", "pull", "-q", IMAGE], check=True)
-    with open(PROFILE, "w") as f:
-        json.dump(android_seccomp.profile(), f)
     with ThreadPoolExecutor(2) as pool:
         results = list(pool.map(lambda t: check(t, tools[t], extra.get(t, [])), [t for t in sys.argv[1:] or CASES if t in tools and (CASES[t].get("run") or CASES[t].get("suggest"))]))
     return 1 if any(line.startswith("FAIL") for r in results for line in r.splitlines()) else 0

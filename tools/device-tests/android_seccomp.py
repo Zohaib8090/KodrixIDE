@@ -1,14 +1,10 @@
-"""Prints a Docker seccomp profile that lets a program do what Android lets an app do.
+"""Writes the list of system calls that Android lets an app use, which as_app.py goes by.
 
-Android kills an app's program that uses a system call missing from bionic's lists. Termux's
-container has no such filter, so without this profile a program can pass there and still die on a
-phone. The lists are the ones Android itself is built from.
+The lists are the ones Android itself is built from. Run it on Linux with the kernel headers.
 
-    android_seccomp.py [arm64|x86_64] [android14-release]
+    android_seccomp.py > android14-arm64-syscalls.txt
 """
-import json
 import re
-import sys
 import urllib.request
 
 BASE = "https://raw.githubusercontent.com/aosp-mirror/platform_bionic/{}/libc/{}"
@@ -31,9 +27,11 @@ def allowed(arch="arm64", branch="android14-release"):
                   names(branch, "SECCOMP_ALLOWLIST_APP.TXT", arch))
 
 
-def profile(*which):
-    return {"defaultAction": "SCMP_ACT_TRAP", "syscalls": [{"names": allowed(*which), "action": "SCMP_ACT_ALLOW"}]}
-
-
 if __name__ == "__main__":
-    print(json.dumps(profile(*sys.argv[1:])))
+    header = open("/usr/include/asm-generic/unistd.h").read()
+    numbers = {n: int(v) for n, v in re.findall(r"#define __NR(?:3264)?_(\w+)\s+(\d+)\b", header)}
+    numbers["newfstatat"] = numbers["fstatat"]
+    print("# System calls Android 14 allows an app on arm64, from bionic's SYSCALLS.TXT and SECCOMP_*.TXT.")
+    print("# Written by android_seccomp.py.")
+    for number, name in sorted((numbers[n], n) for n in allowed()):
+        print(number, name)

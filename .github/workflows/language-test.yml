@@ -74,10 +74,24 @@ jobs:
 
   arm:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        tools:
+          - node python lua php
+          - c zig
+          - rust go
+          - dart gleam elixir
+          - swift
+          - ruby perl nim crystal
+          - java kotlin
+          - haskell
+          - deno bun markdown toml
+    name: arm ${{ matrix.tools }}
     steps:
       - uses: actions/checkout@v4
-      - run: tools/ci/steps.sh tools/device-tests/arm-packages.py
+      - run: tools/ci/steps.sh tools/device-tests/arm-packages.py ${{ matrix.tools }}
 
   language:
     needs: build

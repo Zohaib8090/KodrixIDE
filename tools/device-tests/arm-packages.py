@@ -4,7 +4,7 @@ The emulator in CI is an x86_64 one, while phones are ARM. This takes the same p
 Marketplace and runs them in Termux's own container image on an ARM machine: once freely, and once
 with only the system calls Android allows an app. It says that the packages work on ARM, not that Kodrix sets them up right: the emulator tests check that part.
 
-    arm-packages.py            all languages, one container each
+    arm-packages.py [tool...]   the named languages or all of them, one container each
 """
 import json
 import os
@@ -95,7 +95,7 @@ def main():
     with open(PROFILE, "w") as f:
         json.dump(android_seccomp.profile(), f)
     with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(lambda t: check(t, tools[t], extra.get(t, [])), [t for t in CASES if t in tools and (CASES[t].get("run") or CASES[t].get("suggest"))]))
+        results = list(pool.map(lambda t: check(t, tools[t], extra.get(t, [])), [t for t in sys.argv[1:] or CASES if t in tools and (CASES[t].get("run") or CASES[t].get("suggest"))]))
     return 1 if any(line.startswith("FAIL") for r in results for line in r.splitlines()) else 0
 
 

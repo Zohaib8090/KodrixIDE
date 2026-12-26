@@ -146,7 +146,9 @@ class LanguageServers(
             // A server can answer with nothing while it is still reading the project.
             repeat(30) {
                 val labels = session.complete(file.absolutePath, text, at).map { it.label }
-                if (labels.isNotEmpty()) return labels
+                // Like the editor's list: what continues the typed word comes first.
+                val typed = text.substring(0, at).takeLastWhile { it.isLetterOrDigit() || it == '_' }
+                if (labels.isNotEmpty()) return labels.sortedByDescending { it.startsWith(typed, ignoreCase = true) }
                 delay(3000)
             }
             return emptyList()

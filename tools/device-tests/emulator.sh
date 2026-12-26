@@ -13,7 +13,7 @@ yes | "$manager" --licenses > /dev/null || true
 "$manager" --install "$image" emulator platform-tools > /dev/null
 echo no | "$(dirname "$manager")/avdmanager" create avd --force -n "$name" -k "$image" -d pixel_6 > /dev/null
 config="$ANDROID_AVD_HOME/$name.avd/config.ini"
-printf 'disk.dataPartition.size=8G\nhw.ramSize=4096\nhw.keyboard=no\n' >> "$config"
+printf 'disk.datapartition.size=12G\nhw.ramSize=4096\nhw.keyboard=no\n' >> "$config"
 nohup "$sdk/emulator/emulator" -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot \
   -gpu swiftshader_indirect -camera-back none -camera-front none > emulator.log 2>&1 &
 timeout 90 adb wait-for-device || { tail -n 40 emulator.log; exit 1; }

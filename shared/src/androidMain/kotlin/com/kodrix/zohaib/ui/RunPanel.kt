@@ -30,7 +30,7 @@ fun RunPanel(viewModel: TerminalViewModel) {
             PanelAction(Icons.Default.Stop, "Stop what is running", tint = Palette.Red) { viewModel.stopRunning() }
         }
         if (targets.isEmpty()) {
-            EmptyNote("Open a JavaScript, Python or shell file to run it here. Scripts from package.json are listed too.")
+            EmptyNote("Open a file with code to run it here. Scripts from package.json and ways to start the project are listed too.")
         }
         LazyColumn(Modifier.weight(1f)) {
             items(targets, key = { it.command }) { target ->

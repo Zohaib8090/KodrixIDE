@@ -18,6 +18,8 @@ import com.kodrix.zohaib.bridge.ZipUtils
 import com.kodrix.zohaib.model.TerminalInstance
 import com.kodrix.zohaib.editor.OpenFiles
 import com.kodrix.zohaib.files.ProjectFiles
+import com.kodrix.zohaib.run.CodeBlocks
+import com.kodrix.zohaib.run.Runner
 import com.kodrix.zohaib.git.GitClient
 import com.kodrix.zohaib.git.GitLogin
 import com.kodrix.zohaib.git.GitOutput
@@ -988,25 +990,16 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val _runTargets = MutableStateFlow<List<RunTarget>>(emptyList())
     val runTargets = _runTargets.asStateFlow()
 
-    /** The open file, when Kodrix knows how to run it, then the scripts in package.json. */
+    /** The open file, when Kodrix knows how to run it, then what starts the project. */
     fun refreshRunTargets() {
         val project = _activeProject.value?.let { java.io.File(projectsRoot, it) }
         val open = _openTabs.value.getOrNull(_activeTabIndices.value[_focusedViewportId.value] ?: -1)?.file
         viewModelScope.launch(Dispatchers.IO) {
             val targets = mutableListOf<RunTarget>()
-            val program = when (open?.extension?.lowercase()) {
-                "js", "mjs", "cjs" -> "node"
-                "py" -> "python3"
-                "sh", "bash" -> "sh"
-                "rb" -> "ruby"
-                "php" -> "php"
-                "lua" -> "lua"
-                "go" -> "go run"
-                else -> null
+            if (open != null) commandFor(open)?.let {
+                targets += RunTarget(open.name, "The open file, with ${it.program}", it.command)
             }
-            if (open != null && program != null) {
-                targets += RunTarget(open.name, "The open file, with $program", "$program ${ProjectFiles.shellQuote(open.path)}")
-            }
+            project?.let { dir -> Runner.forProject(dir).forEach { targets += RunTarget(it.label, it.detail, it.command) } }
             val packageJson = project?.let { java.io.File(it, "package.json") }
             if (packageJson?.isFile == true) {
                 try {
@@ -1027,7 +1020,87 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun run(target: RunTarget) = runInTerminal(target.command)
+    fun run(target: RunTarget) = startCommand(target.command)
+
+    /** [file] as the terminal would name it: short when it is inside the open project. */
+    private fun commandFor(file: java.io.File): Runner.Command? {
+        val project = _activeProject.value?.let { java.io.File(projectsRoot, it) } ?: projectsRoot
+        if (Runner.belongsToCargo(file, project)) return Runner.Command("cargo", "cargo run")
+        val path = if (file.startsWith(project)) file.relativeTo(project).path else file.path
+        return Runner.forFile(path, file.extension)
+    }
+
+    /** False, with a hint, when the language of [command] is not installed. */
+    private fun canStart(command: Runner.Command, extension: String): Boolean {
+        val files = getApplication<Application>().filesDir
+        if (command.program == "sh" || java.io.File(files, "usr/bin/${command.program}").exists()) return true
+        val name = binaryManager.installableLanguageFor(extension) ?: command.program
+        showMessage("Install $name from Marketplace to run this.")
+        return false
+    }
+
+    /** Runs the file shown in [viewportId], or only what is selected in it. */
+    fun runFromEditor(viewportId: Int) {
+        val tab = _openTabs.value.getOrNull(_activeTabIndices.value[viewportId] ?: return) ?: return
+        val picked = tab.text.selection
+        if (!picked.collapsed && tab.text.text.substring(picked.min, picked.max).isNotBlank()) {
+            runPart(tab, picked.min, picked.max, tab.file.extension)
+        } else if (tab.file.extension.lowercase() in setOf("html", "htm", "svg")) {
+            saveTab(tab.file) { previewFile(tab.file) }
+        } else {
+            val command = commandFor(tab.file) ?: return
+            if (canStart(command, tab.file.extension)) saveTab(tab.file) { startCommand(command.command) }
+        }
+    }
+
+    /** Runs the paragraph of code the cursor is in. */
+    fun runBlockAtCursor(viewportId: Int) {
+        val tab = _openTabs.value.getOrNull(_activeTabIndices.value[viewportId] ?: return) ?: return
+        val text = tab.text.text
+        val block = CodeBlocks.around(text, tab.text.selection.end)
+        if (block == null) showMessage("Put the cursor in the code you want to run.")
+        else runPart(tab, block.first, block.last + 1, tab.file.extension)
+    }
+
+    /** Runs a marked block, as its mark beside the line numbers does. */
+    fun runBlock(viewportId: Int, block: CodeBlocks.Block) {
+        val tab = _openTabs.value.getOrNull(_activeTabIndices.value[viewportId] ?: return) ?: return
+        if (block.kind == CodeBlocks.Kind.MAIN) {
+            val command = commandFor(tab.file) ?: return
+            if (canStart(command, tab.file.extension)) saveTab(tab.file) { startCommand(command.command) }
+        } else if (block.end <= tab.text.text.length) {
+            runPart(tab, block.start, block.end, block.extension)
+        }
+    }
+
+    /**
+     * Puts part of a file in a file of its own beside it, so that relative imports still work, and
+     * runs that. The `block` command in the terminal removes the file afterwards.
+     */
+    private fun runPart(tab: EditorTab, start: Int, end: Int, extension: String) {
+        val ext = CodeBlocks.normal(extension)
+        // A block out of a Markdown file has nothing to do with the text around it.
+        val program = if (CodeBlocks.normal(tab.file.extension) == "md") tab.text.text.substring(start, end).let { CodeBlocks.program(it, 0, it.length, ext) }
+            else CodeBlocks.program(tab.text.text, start, end, ext)
+        val file = java.io.File(tab.file.parentFile ?: projectsRoot, "run_block.$ext")
+        val project = _activeProject.value?.let { java.io.File(projectsRoot, it) } ?: projectsRoot
+        val path = if (file.startsWith(project)) file.relativeTo(project).path else file.path
+        val command = Runner.forFile(path, ext) ?: return showMessage("Kodrix can't run .${tab.file.extension} code.")
+        if (!canStart(command, ext)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                file.writeText(program)
+            } catch (e: java.io.IOException) {
+                return@launch showMessage("The block could not be run: ${e.message}")
+            }
+            withContext(Dispatchers.Main) { startCommand("block ${shellPath(file.path)} ${ProjectFiles.shellQuote(command.command)}") }
+        }
+    }
+
+    private fun startCommand(command: String) {
+        java.io.File(getApplication<Application>().filesDir, Runner.BUILD_DIR).mkdirs()
+        runInTerminal(command)
+    }
 
     /** Types [command] into the active terminal, from the project's folder. */
     fun runInTerminal(command: String) {

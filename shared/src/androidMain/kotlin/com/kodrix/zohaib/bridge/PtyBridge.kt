@@ -650,6 +650,11 @@ class PtyBridge {
             export TMPDIR="$tmpDir"
             export PREFIX="$usrDir"
             PS1='${'$'}{PWD##*/} ${'$'} '
+            # block <file> <command>: runs a piece of code the editor put in a file of its own,
+            # and removes that file again.
+            block() {
+                ( f="${'$'}1"; trap 'rm -f "${'$'}f"' EXIT; trap 'exit 130' INT TERM; eval "${'$'}2" )
+            }
 
             # ── Safe Mode / Emergency Rollback ────────────────────────────────
             # If the safe_mode flag file exists, route PATH to the static bundled-only

@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import com.kodrix.zohaib.lsp.CompletionItem
 import com.kodrix.zohaib.lsp.Diagnostic
 import com.kodrix.zohaib.lsp.LanguageServers
+import com.kodrix.zohaib.run.CodeBlocks
+import com.kodrix.zohaib.run.Runner
 import com.kodrix.zohaib.viewmodel.TerminalViewModel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -164,6 +166,16 @@ private fun EditorToolbar(viewModel: TerminalViewModel, viewportId: Int, tab: Te
                 }
             }
         }
+        val picked = !tab.text.selection.collapsed
+        if (remember(tab.file) { Runner.canRun(tab.file.extension) || tab.file.extension.lowercase() in setOf("html", "htm", "svg") }) {
+            Row(
+                Modifier.height(40.dp).clickable(onClickLabel = if (picked) "Run the selection" else "Run the file") { viewModel.runFromEditor(viewportId) }.padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.PlayArrow, if (picked) "Run the selection" else "Run the file", tint = Palette.GreenText, modifier = Modifier.size(22.dp))
+                if (picked) Text("Selection", color = Palette.GreenText, fontSize = 12.sp, maxLines = 1)
+            }
+        }
         PanelAction(Icons.Default.Undo, "Undo", enabled = tab.history.canUndo) { viewModel.undo(viewportId) }
         PanelAction(Icons.Default.Redo, "Redo", enabled = tab.history.canRedo) { viewModel.redo(viewportId) }
         PanelAction(Icons.Default.Save, "Save", tint = Palette.Accent, enabled = tab.isModified) { viewModel.saveCurrentFile(viewportId) }
@@ -173,6 +185,9 @@ private fun EditorToolbar(viewModel: TerminalViewModel, viewportId: Int, tab: Te
             DropdownMenu(menu, { menu = false }, Modifier.background(Palette.Panel)) {
                 if (tab.file.extension.lowercase() in setOf("html", "htm", "svg")) {
                     MenuRow("Preview", Icons.Default.Visibility) { menu = false; viewModel.previewFile(tab.file) }
+                }
+                if (Runner.canRun(tab.file.extension)) {
+                    MenuRow("Run the block at the cursor", Icons.Default.PlayArrow) { menu = false; viewModel.runBlockAtCursor(viewportId) }
                 }
                 if (split) MenuRow("Close this half", Icons.Default.Close) { menu = false; viewModel.removeViewport(viewportId) }
                 else MenuRow("Split the editor", Icons.Default.VerticalSplit) { menu = false; viewModel.splitViewport(viewportId) }
@@ -198,7 +213,8 @@ private fun EditorText(
     val text = tab.text.text
     val lineCount = remember(text) { text.count { it == '\n' } + 1 }
     val digits = lineCount.toString().length.coerceAtLeast(2)
-    val gutter = if (showLineNumbers) with(density) { (fontSize * 0.62f * digits).sp.toDp() } + 20.dp else 0.dp
+    val blocks = remember(text, tab.file.extension) { CodeBlocks.find(text, tab.file.extension) }
+    val gutter = if (showLineNumbers || blocks.isNotEmpty()) with(density) { (fontSize * 0.62f * digits).sp.toDp() } + 20.dp else 0.dp
 
     // After opening a search result: bring its line to the upper third of the screen.
     LaunchedEffect(tab.reveal) {
@@ -212,13 +228,26 @@ private fun EditorText(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val textWidth = maxWidth - gutter
         Row(Modifier.fillMaxSize().verticalScroll(vertical)) {
-            if (showLineNumbers) {
+            if (gutter > 0.dp) Box(Modifier.width(gutter)) {
                 // One text for all numbers: a long file would otherwise need thousands of them.
+                val marked = blocks.map { it.line }.toSet()
                 Text(
-                    remember(lineCount) { (1..lineCount).joinToString("\n") },
+                    remember(lineCount, marked, showLineNumbers) {
+                        (0 until lineCount).joinToString("\n") { if (!showLineNumbers || it in marked) "" else "${it + 1}" }
+                    },
                     style = style.copy(color = Color(0xFF6E7681), textAlign = TextAlign.End),
                     modifier = Modifier.width(gutter).padding(top = 8.dp, end = 10.dp)
                 )
+                // A block that can run has a run mark in place of its number.
+                val lineHeight = with(density) { (fontSize * 1.5).sp.toDp() }
+                blocks.forEach { block ->
+                    Box(
+                        Modifier.offset(y = 8.dp + lineHeight * block.line).width(gutter).height(lineHeight).clickable { viewModel.runBlock(viewportId, block) }.padding(end = 6.dp),
+                        contentAlignment = Alignment.CenterEnd
+                    ) {
+                        Icon(Icons.Default.PlayArrow, "Run line ${block.line + 1}", tint = Palette.GreenText, modifier = Modifier.requiredSize(20.dp))
+                    }
+                }
             }
             Box(Modifier.horizontalScroll(horizontal)) {
                 BasicTextField(

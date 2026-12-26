@@ -2,6 +2,7 @@
 
 Run it after screens.py, or alone on a fresh install. Some steps need internet.
 """
+import base64
 import sys
 import time
 
@@ -131,6 +132,33 @@ def run_panel():
     shot("36-run-output")
 
 
+def run_blocks():
+    """Each piece of code leaves its answer in a file, since the terminal can't be read from here."""
+    put = "require(`fs`).writeFileSync(`{0}.txt`, String({1}))"
+    code = "\n".join(["const base = 40", "", "// %% one", put.format("one", 1), "// %% two", put.format("two", 2), "",
+                      "// %% all", put.format("all", "base + 2"), ""])
+    note = "# Notes\n\n```js\n" + put.format("note", 3) + "\n```\n"
+    for name, text in {"cells.js": code, "note.md": note}.items():
+        data = base64.b64encode(text.encode()).decode()
+        app(f"echo {data} | base64 -d > {PROJECT}/{name}")
+    open_panel("Explorer", "New file")
+    tap("More")
+    tap("Refresh", wait=2)
+    tap("cells.js", last=True, wait=3)
+    shot("36-run-marks")
+    tap("Run line 5", wait=6)
+    expect(read("two.txt") == "2", "the second cell did not run")
+    expect(not read("one.txt"), "the first cell ran as well")
+    expect("run_block" not in app(f"ls {PROJECT}"), "the helper file was left behind")
+    tap("Run the file", wait=6)
+    expect(read("one.txt") == "1" and read("all.txt") == "42", "the whole file did not run")
+    open_panel("Explorer", "New file")
+    tap("note.md", last=True, wait=3)
+    tap("Run line 3", wait=6)
+    expect(read("note.txt") == "3", "the Markdown block did not run")
+    shot("36-run-note")
+
+
 def git():
     open_panel("Source Control", "GitHub")
     shot("37-git-none")
@@ -230,7 +258,7 @@ def main():
         r.step("welcome", leave_welcome)
     if find("Hide panel", timeout=1):
         tap("Hide panel")
-    for step in (new_project, edit_and_save, undo, autocomplete, problems, terminal, run_panel, git, clone, browser,
+    for step in (new_project, edit_and_save, undo, autocomplete, problems, terminal, run_panel, run_blocks, git, clone, browser,
                  unsaved_text_survives, closing_asks, language):
         r.step(step.__name__.replace("_", " "), step)
     return r.finish()

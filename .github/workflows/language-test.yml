@@ -93,7 +93,7 @@ jobs:
         run: KODRIX_SHOTS=screens tools/ci/steps.sh tools/device-tests/languages.py "${{ matrix.tool }}"
       - name: App log
         if: always()
-        run: timeout 30 adb logcat -d '*:W' | grep -iE 'kodrix|LanguageServers|BinaryManager|AndroidRuntime' | grep -v 'avc: *granted' | tail -n 150 || true
+        run: timeout 30 adb logcat -d '*:W' | grep -iE 'kodrix|LanguageServers|BinaryManager|AndroidRuntime' | grep -v granted | tail -n 150 || true
       - name: Save the screenshots
         if: always()
         env:

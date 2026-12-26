@@ -310,7 +310,7 @@ class LanguageServers(
         }
         client.onExit = { serverEnded(launch, ext, session) }
 
-        val problem = if (client.start()) session.start(project.absolutePath, android.os.Process.myPid()) else "it could not be started"
+        val problem = if (client.start()) session.start(project.absolutePath, android.os.Process.myPid(), if (ext in JSON_FILES) JSON_SCHEMAS else emptyList()) else "it could not be started"
         if (problem != null) {
             session.stop()
             failures.merge(launch.key, 1, Int::plus)
@@ -399,6 +399,16 @@ class LanguageServers(
     private companion object {
         const val TAG = "LanguageServers"
         const val MAX_FAILURES = 3
+        val JSON_FILES = setOf("json", "jsonc")
+        /** What may be in well-known files. The JSON server downloads these descriptions itself. */
+        val JSON_SCHEMAS = listOf(
+            "json/schemaAssociations" to kotlinx.serialization.json.Json.parseToJsonElement(
+                """[{"fileMatch":["package.json"],"uri":"https://www.schemastore.org/package.json"},
+                    {"fileMatch":["tsconfig.json","tsconfig.*.json"],"uri":"https://www.schemastore.org/tsconfig.json"},
+                    {"fileMatch":["jsconfig.json"],"uri":"https://www.schemastore.org/jsconfig.json"},
+                    {"fileMatch":["composer.json"],"uri":"https://getcomposer.org/schema.json"}]"""
+            )
+        )
         val WEB_PACKAGES = listOf("vscode-langservers-extracted")
         val ERROR_LINE = Regex("^npm (error|ERR!)\\s*(?=\\S*\\s\\S)")
     }

@@ -151,6 +151,8 @@ def in_editor(path, expected):
             return expected
         key("DEL", 0.2)
         key("DEL", 6)
+    type_text(text[-2:], wait=4)
+    shot(f"missing-{tool}-{path.split('/')[-1]}")
     raise AssertionError(f"no {expected} under the cursor")
 
 

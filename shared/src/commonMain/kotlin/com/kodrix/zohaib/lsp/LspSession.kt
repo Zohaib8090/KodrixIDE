@@ -43,10 +43,15 @@ fun pathOfUri(uri: String): String? = try {
 class LspSession(
     private val connection: LspConnection,
     private val scope: CoroutineScope,
+    /** How long a file may stay without any suggestion before it is opened again, for each time. */
+    private val reopenAfterMs: List<Long> = listOf(5_000, 15_000, 45_000),
 ) {
     private class Document(val languageId: String, @Volatile var text: String) {
         var version = 0
         var sentText: String? = null
+        @Volatile var openedAt = 0L
+        @Volatile var suggested = false
+        @Volatile var openedAgain = 0
     }
 
     private val json = Json { encodeDefaults = true; explicitNulls = false; ignoreUnknownKeys = true }
@@ -63,10 +68,13 @@ class LspSession(
     val openPaths: Set<String> get() = documents.keys
 
     /** Greets the server and starts delivering. Returns an error message, or null when it is ready. */
-    suspend fun start(rootPath: String, processId: Int?): String? {
+    suspend fun start(rootPath: String, processId: Int?, afterwards: List<Pair<String, JsonElement>> = emptyList()): String? {
         val answer = connection.sendRequest(
             "initialize",
-            json.encodeToJsonElement(InitializeParams(processId = processId, rootUri = fileUri(rootPath)))
+            json.encodeToJsonElement(InitializeParams(
+                processId = processId, rootUri = fileUri(rootPath),
+                workspaceFolders = listOf(WorkspaceFolder(fileUri(rootPath), rootPath.substringAfterLast('/'))),
+            ))
         ) ?: return "it did not answer"
         (answer["error"] as? JsonObject)?.let { return it["message"]?.jsonPrimitive?.contentOrNull ?: "it refused to start" }
 
@@ -76,6 +84,7 @@ class LspSession(
             .mapNotNull { it.jsonPrimitive.contentOrNull?.singleOrNull() }.toSet()
 
         connection.sendNotification("initialized", JsonObject(emptyMap()))
+        for ((method, params) in afterwards) connection.sendNotification(method, params)
         isReady = true
         scope.launch { for (action in queue) action() }
         return null
@@ -110,13 +119,13 @@ class LspSession(
     fun close(path: String) {
         val doc = documents.remove(path) ?: return
         queue.trySend {
-            if (doc.sentText != null) {
-                connection.sendNotification(
-                    "textDocument/didClose", json.encodeToJsonElement(DidCloseTextDocumentParams(TextDocumentIdentifier(fileUri(path))))
-                )
-            }
+            if (doc.sentText != null) closeOnServer(path)
         }
     }
+
+    private fun closeOnServer(path: String) = connection.sendNotification(
+        "textDocument/didClose", json.encodeToJsonElement(DidCloseTextDocumentParams(TextDocumentIdentifier(fileUri(path))))
+    )
 
     /** Suggestions at [offset] of [text], which becomes the server's copy first. */
     suspend fun complete(path: String, text: String, offset: Int): List<CompletionItem> {
@@ -135,7 +144,24 @@ class LspSession(
             }
             scope.launch { answer.complete(runCatching { request.await() }.getOrNull()) }
         }
-        return parseCompletions(answer.await()?.get("result"))
+        val reply = answer.await()
+        val items = parseCompletions(reply?.get("result"))
+        val doc = documents[path] ?: return items
+        if (items.isNotEmpty()) {
+            doc.suggested = true
+        } else if (reply != null && !doc.suggested && doc.openedAgain < reopenAfterMs.size && doc.openedAt > 0 &&
+            (System.nanoTime() - doc.openedAt) / 1_000_000 > reopenAfterMs[doc.openedAgain]
+        ) {
+            // Some servers lose a file that is opened while they are still setting themselves up
+            // (Intelephense, the first time). Nothing works in it until it is opened again.
+            doc.openedAgain++
+            queue.trySend {
+                closeOnServer(path)
+                doc.sentText = null
+                deliver(path)
+            }
+        }
+        return items
     }
 
     fun stop() {
@@ -162,6 +188,7 @@ class LspSession(
         if (text == doc.sentText) return
         doc.version++
         if (doc.sentText == null) {
+            doc.openedAt = System.nanoTime()
             connection.sendNotification(
                 "textDocument/didOpen",
                 json.encodeToJsonElement(DidOpenTextDocumentParams(TextDocumentItem(fileUri(path), doc.languageId, doc.version, text)))

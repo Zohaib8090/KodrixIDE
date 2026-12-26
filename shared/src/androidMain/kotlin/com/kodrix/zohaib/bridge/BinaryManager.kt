@@ -433,7 +433,11 @@ class BinaryManager(private val context: Context) {
             val dst = File(installDir, ".swiftlibs").apply { mkdirs() }
             val stubs = setOf("libc.so", "libdl.so", "libm.so", "liblog.so", "libandroid.so", "libEGL.so",
                 "libOpenMAXAL.so", "libOpenSLES.so", "libvulkan.so")
-            src.listFiles { f -> f.name.endsWith(".so") }?.forEach { f ->
+            // The runtime needs these, which their packages put in the ordinary lib folder.
+            val needed = File(installDir, "lib").listFiles { f ->
+                f.name.endsWith(".so") && listOf("libdispatch", "libBlocksRuntime", "libFoundation", "lib_Foundation", "libandroid-").any { f.name.startsWith(it) }
+            }.orEmpty()
+            (src.listFiles { f -> f.name.endsWith(".so") }.orEmpty() + needed).forEach { f ->
                 if (f.name in stubs || f.name.startsWith("libGLES")) return@forEach
                 val link = File(dst, f.name)
                 if (!java.nio.file.Files.isSymbolicLink(link.toPath())) {

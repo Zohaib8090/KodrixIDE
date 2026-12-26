@@ -8,11 +8,19 @@ import kotlinx.serialization.json.JsonElement
 data class InitializeParams(
     val processId: Int? = null,
     val rootUri: String? = null,
+    val workspaceFolders: List<WorkspaceFolder>? = null,
     val capabilities: ClientCapabilities = ClientCapabilities()
 )
 
 @Serializable
+data class WorkspaceFolder(val uri: String, val name: String)
+
+@Serializable
+data class WorkspaceCapabilities(val workspaceFolders: Boolean = true)
+
+@Serializable
 data class ClientCapabilities(
+    val workspace: WorkspaceCapabilities = WorkspaceCapabilities(),
     val textDocument: TextDocumentClientCapabilities = TextDocumentClientCapabilities()
 )
 

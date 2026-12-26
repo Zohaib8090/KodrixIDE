@@ -124,6 +124,7 @@ CASES = {
             "s1.zig": "const std = @import(\"std\");\npub fn main() void {\n    std.debug.pri",
         },
         "run": [("zig run main.zig", "zig 3")],
+        "explain": "zig env; echo env $?; zig build-exe main.zig; echo build $?; ls -la; ./main; echo main $?; zig build-exe main.zig -target x86_64-linux-musl; ./main; echo musl $?; zig build-exe main.zig -lc; ./main; echo libc $?; zls env; zls --version",
         "suggest": [("s1.zig", "print")],
     },
     "dart": {
@@ -145,7 +146,7 @@ CASES = {
             "src/demo.gleam": "import gleam/io\nimport gleam/string\n\npub fn main() {\n  io.println(string.uppercase(\"gleam ok\"))\n}\n",
         },
         "run": [("gleam run", "GLEAM OK")],
-        "suggest": [("src/s1.gleam", "println")],
+        "suggest": [("src/s1.gleam", "io.println")],
         "more": {"src/s1.gleam": "import gleam/io\n\npub fn a() {\n  io.print¦\n}"},
     },
     "swift": {

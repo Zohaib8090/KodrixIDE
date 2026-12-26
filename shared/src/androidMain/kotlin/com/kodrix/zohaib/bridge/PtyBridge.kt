@@ -872,8 +872,40 @@ class PtyBridge {
                 fi
             }
 
-            # npm wrapper: run _npm_fix AFTER npm finishes
+            # npm install -g links commands into usr/bin as Node scripts, which Android can't start and
+            # which are lost when the wrappers there are renewed. Give each a script of its own instead.
+            _npm_commands() {
+                mkdir -p "$usrDir/commands"
+                for _f in "$usrBinDir"/*; do
+                    [ -L "${'$'}_f" ] || continue
+                    _t=${'$'}(readlink "${'$'}_f")
+                    case "${'$'}_t" in ../lib/node_modules/npm/*) continue ;; ../lib/node_modules/*) ;; *) continue ;; esac
+                    _t="$usrDir/${'$'}{_t#../}"
+                    _first=
+                    IFS= read -r _first < "${'$'}_t" 2>/dev/null
+                    case "${'$'}_first" in "#!"*node*) _run="\"$usrBinDir/node\" \"${'$'}_t\"" ;; *) _run="\"${'$'}_t\"" ;; esac
+                    _n="$usrDir/commands/${'$'}{_f##*/}"
+                    { echo "#!/system/bin/sh"; echo "# ${'$'}_t"; echo "exec ${'$'}_run \"\${'$'}@\""; } > "${'$'}_n"
+                    chmod 755 "${'$'}_n" "${'$'}_t" 2>/dev/null
+                    rm -f "${'$'}_f"
+                done
+                for _n in "$usrDir/commands"/*; do
+                    [ -f "${'$'}_n" ] || continue
+                    { IFS= read -r _first; IFS= read -r _t; } < "${'$'}_n"
+                    [ -e "${'$'}{_t#\# }" ] || rm -f "${'$'}_n"
+                done
+                unset _f _t _n _first _run
+            }
+
             npm() {
+                _npm "${'$'}@"
+                set -- ${'$'}?
+                _npm_commands
+                return ${'$'}1
+            }
+
+            # npm wrapper: run _npm_fix AFTER npm finishes
+            _npm() {
                 case "${'$'}1" in
                     install|i|ci|update|up)
                         # Check if installing/updating npm itself globally

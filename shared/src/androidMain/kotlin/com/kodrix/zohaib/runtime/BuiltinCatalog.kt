@@ -137,7 +137,7 @@ object BuiltinCatalog {
         "description": "Ruby with gem and irb. Runs in the terminal; no autocomplete server is available for Android yet.",
         "languages": { "rb": "ruby" },
         "binaries": ["ruby", "gem", "irb", "bundle", "bundler", "rake"],
-        "env": { "GEM_HOME": "%install%/gems" },
+        "env": { "GEM_HOME": "%install%/gems", "RUBYOPT": "-rrubygems" },
         "verify": { "command": ["%install%/bin/ruby", "--version"] },
         "versions": [ { "packages": ["ruby"] } ]
       },
@@ -164,13 +164,14 @@ object BuiltinCatalog {
         "languages": { "pl": "perl", "pm": "perl" },
         "binaries": ["perl", "cpan"],
         "verify": { "command": ["%install%/bin/perl", "--version"] },
-        "versions": [ { "packages": ["perl", "make"], "versionPackage": "perl" } ]
+        "versions": [ { "packages": ["perl", "make", "tar", "gzip"], "versionPackage": "perl" } ]
       },
       "elixir": {
         "displayName": "Elixir", "category": "Runtime", "icon": "elixir.png",
         "description": "Elixir with mix and iex (includes Erlang). Runs in the terminal.",
         "languages": { "ex": "elixir", "exs": "elixir" },
         "binaries": ["elixir", "elixirc", "iex", "mix", "erl"],
+        "env": { "MIX_OS_CONCURRENCY_LOCK": "0" },
         "versions": [ { "packages": ["elixir"] } ]
       },
       "haskell": {
@@ -192,7 +193,7 @@ object BuiltinCatalog {
         "description": "Crystal compiler with shards. Runs in the terminal.",
         "languages": { "cr": "crystal" },
         "binaries": ["crystal", "shards"],
-        "versions": [ { "packages": ["crystal"] } ]
+        "versions": [ { "packages": ["crystal", "pkg-config"], "versionPackage": "crystal" } ]
       },
       "deno": {
         "displayName": "Deno", "category": "Runtime", "icon": "deno.png",

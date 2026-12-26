@@ -141,7 +141,7 @@ object WrapperManager {
                 // Downloaded runtime: Android won't exec it from app storage, so the
                 // wrapper starts it through the system linker (see RuntimeExec).
                 target.setExecutable(true)
-                dest.writeText(com.kodrix.zohaib.runtime.RuntimeExec.wrapperScript(context, target, cfg.installDir, cfg.env))
+                dest.writeText(com.kodrix.zohaib.runtime.RuntimeExec.wrapperScript(context, target, cfg.installDir, cfg.env, com.kodrix.zohaib.runtime.RuntimeExec.COMMAND_DIRS[dest.name]))
                 dest.setExecutable(true)
                 Log.d(TAG, "  linker-wrapper ${dest.name} → ${target.absolutePath}")
             } else if (target.exists()) {

@@ -3,9 +3,13 @@
 files     the project, by path. `pack` first runs a package manager in the project folder.
 run       (command, text its output must hold), as Kodrix's own Run button starts it
 library   the same for a program that uses a downloaded library
+commands  (command, text): a program that a package manager installed, by its own name
+files_from_web  downloads to put in the project first
 more      files written after the programs ran: half-typed ones would break the build
 suggest   (file, suggestion): the editor must offer it at the end of that file
 """
+
+GSON = {"gson-2.11.0.jar": "https://repo1.maven.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar"}
 
 CASES = {
     "web": {  # nothing to install from Marketplace
@@ -25,6 +29,7 @@ CASES = {
         },
         "run": [("node main.js", "sum 6"), ("node main.ts", "typed 42"), ("sh main.sh", "123")],
         "pack": "npm install dayjs",
+        "commands": ("npm install -g cowsay && cowsay tool", "< tool >"),
         "library": ("node lib.js", "year 2020"),
         "suggest": [("s1.js", "reduce"), ("s2.js", "startOf"), ("s3.ts", "toUpperCase"), ("s4.html", "section"),
                     ("s5.css", "background"), ("s6.sh", "echo"), ("tsconfig.json", "strict")],
@@ -45,6 +50,7 @@ CASES = {
         "run": [("python3 main.py", "py 10")],
         "pack": "pip install requests",
         "library": ("python3 lib.py", "requests 200"),
+        "commands": ("pip install cowsay && cowsay -t tool", "tool"),
         "suggest": [("s1.py", "getcwd"), ("s2.py", "Session")],
     },
     "c": {
@@ -85,6 +91,7 @@ CASES = {
         "run": [("go run main.go", "go 3")],
         "pack": "go mod init demo; go get github.com/google/uuid",
         "library": ("go run ./lib", "uuid 36"),
+        "commands": ("go install golang.org/x/example/hello@latest && hello", "Hello"),
         "suggest": [("s1/s1.go", "Println"), ("s2/s2.go", "NewString")],
     },
     "lua": {
@@ -105,7 +112,8 @@ CASES = {
             "s1.php": "<?php\nstr_repl",
         },
         "run": [("php main.php", "php 6")],
-        "pack": "curl -sSL https://getcomposer.org/download/latest-stable/composer.phar -o composer.phar && php composer.phar require psr/log --no-interaction",
+        "files_from_web": {"composer.phar": "https://getcomposer.org/download/latest-stable/composer.phar"},
+        "pack": "php composer.phar require psr/log --no-interaction",
         "library": ("php -r 'require \"vendor/autoload.php\"; echo \"psr \", Psr\\Log\\LogLevel::ERROR;'", "psr error"),
         "suggest": [("s1.php", "str_replace"), ("s2.php", "LogLevel")],
         "more": {"s2.php": "<?php\nuse Psr\\Log\\LogLe"},
@@ -156,6 +164,7 @@ CASES = {
         "run": [("ruby main.rb", "ruby 6")],
         "pack": "gem install rainbow",
         "library": ("ruby lib.rb", "gem true"),
+        "commands": ("gem install lolcat && echo tool | lolcat -f", "t"),
     },
     "java": {
         "files": {
@@ -163,13 +172,16 @@ CASES = {
             "Lib.java": "import com.google.gson.Gson;\n\npublic class Lib {\n  public static void main(String[] args) {\n    System.out.println(\"gson \" + new Gson().toJson(new int[]{1, 2}));\n  }\n}\n",
         },
         "run": [("java Main.java", "java 3"), ("javac -d out Main.java && java -cp out Main", "java 3")],
-        "pack": "curl -sSfLO https://repo1.maven.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar",
+        "files_from_web": GSON,
         "library": ("java -cp gson-2.11.0.jar Lib.java", "gson [1,2]"),
     },
     "kotlin": {
-        "files": {"main.kt": "fun main() {\n    println(\"kotlin ${listOf(1, 2, 3).sum()}\")\n}\n"},
+        "files": {
+            "main.kt": "fun main() {\n    println(\"kotlin ${listOf(1, 2, 3).sum()}\")\n}\n",
+            "lib.kt": "import com.google.gson.Gson\nfun main() = println(\"gson \" + Gson().toJson(listOf(1, 2)))\n",
+        },
         "run": [("kotlinc main.kt -include-runtime -d ~/tmp/main.jar && java -jar ~/tmp/main.jar", "kotlin 6")],
-        "pack": "curl -sSfLO https://repo1.maven.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar && printf 'import com.google.gson.Gson\\nfun main() = println(\"gson \" + Gson().toJson(listOf(1, 2)))\\n' > lib.kt",
+        "files_from_web": GSON,
         "library": ("kotlinc lib.kt -cp gson-2.11.0.jar -include-runtime -d ~/tmp/lib.jar && java -cp ~/tmp/lib.jar:gson-2.11.0.jar LibKt", "gson [1,2]"),
     },
     "perl": {

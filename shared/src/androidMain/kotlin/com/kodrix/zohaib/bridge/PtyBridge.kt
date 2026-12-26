@@ -664,7 +664,7 @@ class PtyBridge {
                 export PATH="$filesDir/usr/bin_safe:/system/bin:/system/xbin"
                 echo "Safe mode is on: only the built-in tools are used. Turn it off in Settings, under Terminal."
             else
-                export PATH="$usrBinDir:/system/bin:/system/xbin"
+                export PATH="$usrBinDir:$usrDir/commands:/system/bin:/system/xbin"
             fi
             # ── Native Exec Bridge (Language Packs Phase 0 spike, experimental) ──────
             # If enabled in Settings → Environment, LD_PRELOAD the kodrix_exec shim so

@@ -108,6 +108,8 @@ object RuntimeExec {
         env["SSL_CERT_FILE"] = File(installDir, "etc/tls/cert.pem").takeIf { it.exists() }?.absolutePath
             ?: "$filesDir/usr/etc/cacert.pem"
         env["KODRIX_USR"] = installDir.absolutePath
+        // Some runtimes bring their own git, which must not start the app's helper programs.
+        File(installDir, "libexec/git-core").takeIf { it.isDirectory }?.let { env["GIT_EXEC_PATH"] = it.absolutePath }
         env["KODRIX_APP_DATA"] = appDataDirs(context).joinToString(":")
         // The shim then only remaps Termux paths and leaves exec itself alone.
         if (!isExecRestricted(context)) env["KODRIX_DIRECT_EXEC"] = "1"
@@ -137,7 +139,7 @@ object RuntimeExec {
      * A `#!/system/bin/sh` wrapper for usr/bin/. The wrapper itself is fine to exec
      * (its interpreter is a system binary); it then starts [target] the permitted way.
      */
-    fun wrapperScript(context: Context, target: File, installDir: File, extraEnv: Map<String, String>): String {
+    fun wrapperScript(context: Context, target: File, installDir: File, extraEnv: Map<String, String>, commandsDir: String? = null): String {
         val env = environment(context, installDir, target, extraEnv)
         val argv = command(context, target, emptyList())
         return buildString {
@@ -150,9 +152,52 @@ object RuntimeExec {
                     else -> append("export $k=\"${shellEscape(v)}\"\n")
                 }
             }
-            append("exec ")
+            if (commandsDir == null) append("exec ")
             append(argv.joinToString(" ") { "\"${shellEscape(it)}\"" })
             append(" \"\$@\"\n")
+            if (commandsDir != null) {
+                // A package manager may just have added commands of its own (pip install black).
+                append("code=\$?\n")
+                append(". \"${shellEscape(context.filesDir.absolutePath)}/usr/etc/link-commands.sh\" \"${shellEscape(installDir.absolutePath)}/$commandsDir\" ")
+                append("\"${shellEscape(installDir.absolutePath)}/${RuntimeManifest.FILE_NAME}\"\nexit \$code\n")
+            }
+        }
+    }
+
+    /** Package managers, and where in the install dir they put the commands of what they install. */
+    val COMMAND_DIRS = mapOf(
+        "pip" to "bin", "pip3" to "bin", "gem" to "gems/bin", "bundle" to "gems/bin", "cargo" to "cargo-home/bin", "go" to "gopath/bin",
+    )
+
+    /**
+     * Sourced by the wrappers of package managers. Makes every new command in $1 available in the
+     * terminal: a small script in usr/commands that sets the same environment as the wrapper ($0).
+     * $2 is a file older than anything the user installed.
+     */
+    fun linkCommandsScript(filesDir: File): String = """
+        commands="${filesDir.absolutePath}/usr/commands"
+        mkdir -p "${'$'}commands"
+        for f in "${'$'}1"/*; do
+            [ -f "${'$'}f" ] && [ -x "${'$'}f" ] && [ "${'$'}f" -nt "${'$'}2" ] || continue
+            n="${'$'}{f##*/}"
+            [ -e "${filesDir.absolutePath}/usr/bin/${'$'}n" ] && continue
+            [ -f "${'$'}commands/${'$'}n" ] && [ "${'$'}commands/${'$'}n" -nt "${'$'}f" ] && continue
+            first=
+            IFS= read -r first < "${'$'}f" 2>/dev/null
+            case "${'$'}first" in
+                "#!"*"/env "*) run="${'$'}{first##*/env } \"${'$'}f\"" ;;
+                *) run="\"${'$'}f\"" ;;
+            esac
+            { echo "#!/system/bin/sh"; echo "# ${'$'}f"; grep '^export ' "${'$'}0"; echo "exec ${'$'}run \"\${'$'}@\""; } > "${'$'}commands/${'$'}n"
+            chmod 755 "${'$'}commands/${'$'}n"
+        done
+    """.trimIndent() + "\n"
+
+    /** Drops the commands of packages and languages that are gone. */
+    fun forgetGoneCommands(filesDir: File) {
+        File(filesDir, "usr/commands").listFiles()?.forEach { command ->
+            val target = runCatching { command.useLines { it.elementAtOrNull(1)?.removePrefix("# ") } }.getOrNull()
+            if (target == null || !File(target).exists()) command.delete()
         }
     }
 

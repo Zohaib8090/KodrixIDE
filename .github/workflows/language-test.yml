@@ -13,6 +13,7 @@ on:
       - "shared/src/androidMain/kotlin/com/kodrix/zohaib/bridge/**"
       - "shared/src/commonMain/kotlin/com/kodrix/zohaib/lsp/**"
       - "tools/device-tests/language*"
+      - "tools/device-tests/packages.py"
       - ".github/workflows/language-test.yml"
   workflow_dispatch:
     inputs:
@@ -63,6 +64,13 @@ jobs:
           path: app/
           retention-days: 1
           compression-level: 0
+
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: tools/ci/steps.sh tools/device-tests/packages.py
 
   language:
     needs: build

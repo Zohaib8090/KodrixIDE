@@ -326,6 +326,8 @@ class BinaryManager(private val context: Context) {
             if (!installDir.isDirectory) return@forEach
             ensureClangConfig(installDir)
             ensureSwiftLibs(installDir)
+            // Programs built for Termux want its tmp folder, which here is this one.
+            File(installDir, "tmp").mkdirs()
             val manifest = RuntimeManifest.readFrom(installDir)
             configs.add(WrapperManager.ToolWrapperConfig(
                 toolName       = toolName,
@@ -338,6 +340,13 @@ class BinaryManager(private val context: Context) {
             ))
         }
 
+        try {
+            File(filesDir, "usr/etc").mkdirs()
+            File(filesDir, "usr/etc/link-commands.sh").writeText(RuntimeExec.linkCommandsScript(filesDir))
+        } catch (e: java.io.IOException) {
+            Log.w(TAG, "Commands of installed packages won't be linked: ${e.message}")
+        }
+        RuntimeExec.forgetGoneCommands(filesDir)
         WrapperManager.recreateWrappers(context, configs)
     }
 
@@ -415,8 +424,10 @@ class BinaryManager(private val context: Context) {
      * during start-up. Expose only the Swift libraries, through a folder of symlinks.
      */
     private fun ensureSwiftLibs(installDir: File) {
-        val src = File(installDir, "opt/ndk-multilib/aarch64-linux-android/lib")
-        if (!File(src, "libswiftCore.so").exists()) return
+        val src = (listOf("aarch64-linux-android", "arm-linux-androideabi", "x86_64-linux-android", "i686-linux-android")
+            .sortedByDescending { it.startsWith(if (termuxArch == "arm") "arm-" else termuxArch) }.map { "opt/ndk-multilib/$it/lib" } +
+            listOf("lib/swift/android", "opt/swift/lib/swift/android"))
+            .map { File(installDir, it) }.firstOrNull { File(it, "libswiftCore.so").exists() } ?: return
         try {
             val dst = File(installDir, ".swiftlibs").apply { mkdirs() }
             val stubs = setOf("libc.so", "libdl.so", "libm.so", "liblog.so", "libandroid.so", "libEGL.so",
@@ -977,7 +988,13 @@ class BinaryManager(private val context: Context) {
 
     private fun errorKey(tool: String, version: String) = installKey(tool, version)
 
+    @Volatile private var lastProgressStep = ""
+
     private fun setProgress(tool: String, version: String, stage: String, progress: Float) {
+        // A download reports every 64 KB; Android drops notifications that come that fast.
+        val step = "$tool $version $stage ${(progress * 50).toInt()}"
+        if (step == lastProgressStep) return
+        lastProgressStep = step
         _installStates.value = _installStates.value + (errorKey(tool, version) to InstallState(version, stage, progress))
         _downloadProgress.value = _downloadProgress.value + (errorKey(tool, version) to progress)
         showProgressNotification(tool, version, stage, progress)
@@ -1078,6 +1095,7 @@ class BinaryManager(private val context: Context) {
                 TermuxRepo.rewriteShebangs(destDir)
                 ensureClangConfig(destDir)
                 ensureSwiftLibs(destDir)
+                File(destDir, "tmp").mkdirs()
                 return@withContext pkgs.map { "${it.name}=${it.version}" } to rootBinaries
             } catch (e: Exception) {
                 Log.w(TAG, "[$tool] Termux install via $mirror failed: ${e.message}")

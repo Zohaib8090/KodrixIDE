@@ -9,6 +9,7 @@ Commands go through the app's own SSH server, so they run with the app's rights 
 import json
 import shlex
 import sys
+import urllib.request
 
 from device import *
 from language_cases import CASES
@@ -94,8 +95,8 @@ def offered(expected, labels):
 def suggestions(path, expected):
     """What the language server answers."""
     out = ""
-    for _ in range(4):
-        code, out = ssh(f"kodrix complete /data/data/{PKG}/files/projects/{tool}/{path}", 240)
+    for patience in (170, 60):
+        code, out = ssh(f"kodrix complete /data/data/{PKG}/files/projects/{tool}/{path}", patience)
         if offered(expected, out.splitlines()[1:]):
             return expected
         time.sleep(10)
@@ -111,11 +112,17 @@ def in_editor(path, expected):
     push(f"{root}/{path}", text[:-2])
     push("files/open_files.json", json.dumps({"files": [{"path": full, "cursor": len(text) - 2}], "active": 0}))
     launch()
-    time.sleep(6)
+    name = path.split("/")[-1]
+    if not find(f"Close {name}", timeout=40):
+        raise AssertionError(f"{name} was not opened again")
     if find("Hide panel", timeout=3):
         tap("Hide panel")
     w, h = (int(n) for n in sh("wm size").split()[-1].split("x"))
-    tap_at(w - 60, int(h * 0.45), wait=2)  # past the end of the text: the cursor goes to its end
+    for _ in range(6):
+        tap_at(w // 2, int(h * 0.45), wait=2)  # below the text: the cursor goes to its last line
+        if "mInputShown=true" in sh("dumpsys input_method"):
+            break
+    key("MOVE_END")
     end = time.time() + 150
     while time.time() < end:
         type_text(text[-2:], wait=4)
@@ -139,10 +146,16 @@ def main():
             return r.finish()
     for command, expected in case.get("run", []):
         r.step(f"run {command.split()[0]}", lambda: program(command, expected))
+    for name, url in case.get("files_from_web", {}).items():
+        urllib.request.urlretrieve(url, "/tmp/kodrix-web")
+        adb("push", "/tmp/kodrix-web", "/data/local/tmp/kodrix-file", timeout=120, check=True)
+        sh(f"cat /data/local/tmp/kodrix-file | run-as {PKG} sh -c 'cat > {root}/{name}'")
     if "pack" in case:
         r.step("get a library", lambda: program(f"{{ {case['pack']}; }} && echo PACKED", "PACKED"))
     if "library" in case:
         r.step("use a library", lambda: program(*case["library"]))
+    if "commands" in case:
+        r.step("installed command", lambda: program(*case["commands"]))
     write_files(case.get("more", {}))
     for path, expected in case.get("suggest", []):
         r.step(f"suggest {expected.split('|')[0]}", lambda: suggestions(path, expected))

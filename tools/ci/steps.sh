@@ -2,7 +2,7 @@
 # Runs a device test and puts its results on the run's summary page.
 set -uo pipefail
 log=$(mktemp)
-python3 "$@" 2>&1 | tee "$log"
+python3 "$@" 2>&1 | sed -u "s/\x00//g; s/\x1b\[[0-9;]*m//g" | tee "$log"
 code=${PIPESTATUS[0]}
 text=$(grep -vE '^(PASS|$)' "$log" | head -c 3500)
 passed=$(grep -c '^PASS' "$log")

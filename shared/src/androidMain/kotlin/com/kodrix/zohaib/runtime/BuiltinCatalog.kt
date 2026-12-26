@@ -137,6 +137,7 @@ object BuiltinCatalog {
         "description": "Ruby with gem and irb. Runs in the terminal; no autocomplete server is available for Android yet.",
         "languages": { "rb": "ruby" },
         "binaries": ["ruby", "gem", "irb", "bundle", "bundler", "rake"],
+        "env": { "GEM_HOME": "%install%/gems" },
         "verify": { "command": ["%install%/bin/ruby", "--version"] },
         "versions": [ { "packages": ["ruby"] } ]
       },
@@ -197,6 +198,7 @@ object BuiltinCatalog {
         "displayName": "Deno", "category": "Runtime", "icon": "deno.png",
         "description": "Alternative JavaScript/TypeScript runtime. Editing .js/.ts keeps using the built-in autocomplete.",
         "binaries": ["deno"],
+        "env": { "NODE_OPTIONS": " " },
         "versions": [ { "packages": ["deno"] } ]
       },
       "bun": {

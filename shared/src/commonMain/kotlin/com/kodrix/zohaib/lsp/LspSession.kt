@@ -68,12 +68,13 @@ class LspSession(
     val openPaths: Set<String> get() = documents.keys
 
     /** Greets the server and starts delivering. Returns an error message, or null when it is ready. */
-    suspend fun start(rootPath: String, processId: Int?, afterwards: List<Pair<String, JsonElement>> = emptyList()): String? {
+    suspend fun start(rootPath: String, processId: Int?, afterwards: List<Pair<String, JsonElement>> = emptyList(), hasSettings: Boolean = false): String? {
         val answer = connection.sendRequest(
             "initialize",
             json.encodeToJsonElement(InitializeParams(
                 processId = processId, rootUri = fileUri(rootPath),
                 workspaceFolders = listOf(WorkspaceFolder(fileUri(rootPath), rootPath.substringAfterLast('/'))),
+                capabilities = ClientCapabilities(workspace = WorkspaceCapabilities(configuration = hasSettings)),
             ))
         ) ?: return "it did not answer"
         (answer["error"] as? JsonObject)?.let { return it["message"]?.jsonPrimitive?.contentOrNull ?: "it refused to start" }

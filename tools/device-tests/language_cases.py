@@ -56,7 +56,7 @@ CASES = {
     "c": {
         "files": {
             "main.c": "#include <stdio.h>\n#include <math.h>\nint main(void) {\n  printf(\"c %.0f\\n\", sqrt(144));\n  return 0;\n}\n",
-            "main.cpp": "#include <iostream>\n#include <vector>\n#include <string>\nint main() {\n  std::vector<std::string> v{\"a\", \"b\"};\n  std::cout << \"cpp \" << v.size() << std::endl;\n}\n",
+            "main.cpp": "#include <iostream>\n#include <unordered_map>\n#include <string>\nint main() {\n  std::unordered_map<std::string, int> v{{\"a\", 1}, {\"b\", 2}};\n  std::cout << \"cpp \" << v.size() << std::endl;\n}\n",
             "lib.c": "#include <stdio.h>\n#include <zlib.h>\nint main(void) {\n  printf(\"bound %lu\\n\", compressBound(100));\n  return 0;\n}\n",
             "s1.c": "#include <stdio.h>\nint main(void) {\n  print",
             "s2.cpp": "#include <vector>\nint main() {\n  std::vector<int> v;\n  v.push_b",
@@ -160,13 +160,12 @@ CASES = {
     "ruby": {
         "files": {
             "main.rb": "puts \"ruby #{[1, 2, 3].sum}\"\n",
-            "lib.rb": "require 'rainbow'\nputs \"gem #{Rainbow('x').red.length > 1}\"\n",
+            "lib.rb": "require 'rainbow'\nRainbow.enabled = true\nputs \"gem #{Rainbow('x').red.length > 1}\"\n",
         },
         "run": [("ruby main.rb", "ruby 6")],
         "pack": "gem install rainbow",
         "library": ("ruby lib.rb", "gem true"),
         "commands": ("gem install lolcat && lolcat --version", "lolcat 1"),
-        "explain": "gem env; gem list; ruby -e 'p Gem.path, Gem::Specification.dirs, Dir.glob(%q(*), base: Gem::Specification.dirs[0]).size'; ls -la ~/versions/ruby/*/gems/specifications; grep export ~/usr/bin/ruby",
     },
     "java": {
         "files": {

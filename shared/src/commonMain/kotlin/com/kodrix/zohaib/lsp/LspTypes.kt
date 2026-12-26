@@ -16,7 +16,7 @@ data class InitializeParams(
 data class WorkspaceFolder(val uri: String, val name: String)
 
 @Serializable
-data class WorkspaceCapabilities(val workspaceFolders: Boolean = true)
+data class WorkspaceCapabilities(val workspaceFolders: Boolean = true, val configuration: Boolean = false)
 
 @Serializable
 data class ClientCapabilities(

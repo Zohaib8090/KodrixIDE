@@ -31,6 +31,9 @@ class LspClient(
     private val messageId = AtomicInteger(1)
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    /** What to answer when the server asks for its settings, by section name. */
+    var settings: Map<String, JsonElement> = emptyMap()
+
     var onDiagnosticsReceived: ((PublishDiagnosticsParams) -> Unit)? = null
     /** The server ended by itself, for example because it crashed. */
     var onExit: (() -> Unit)? = null
@@ -165,8 +168,8 @@ class LspClient(
     private fun answerServerRequest(id: JsonElement, method: String, params: JsonElement?) {
         val result: JsonElement = if (method == "workspace/configuration") {
             // One entry per requested section; null means "use your default".
-            val count = ((params as? JsonObject)?.get("items") as? JsonArray)?.size ?: 0
-            JsonArray(List(count) { JsonNull })
+            val asked = (params as? JsonObject)?.get("items") as? JsonArray
+            JsonArray(asked.orEmpty().map { settings[((it as? JsonObject)?.get("section") as? JsonPrimitive)?.contentOrNull] ?: JsonNull })
         } else {
             JsonNull
         }

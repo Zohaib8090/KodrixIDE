@@ -301,6 +301,7 @@ class LanguageServers(
         if (ext == "md" || ext == "markdown") markProjectForMarksman(project)
 
         val client = LspClient(launch.command, project.absolutePath, launch.env)
+        if (ext == "toml") client.settings = TOML_SETTINGS
         val session = LspSession(client, scope)
         client.onDiagnosticsReceived = { params ->
             pathOfUri(params.uri)?.let { path ->
@@ -310,7 +311,7 @@ class LanguageServers(
         }
         client.onExit = { serverEnded(launch, ext, session) }
 
-        val problem = if (client.start()) session.start(project.absolutePath, android.os.Process.myPid(), if (ext in JSON_FILES) JSON_SCHEMAS else emptyList()) else "it could not be started"
+        val problem = if (client.start()) session.start(project.absolutePath, android.os.Process.myPid(), if (ext in JSON_FILES) JSON_SCHEMAS else emptyList(), client.settings.isNotEmpty()) else "it could not be started"
         if (problem != null) {
             session.stop()
             failures.merge(launch.key, 1, Int::plus)
@@ -399,6 +400,15 @@ class LanguageServers(
     private companion object {
         const val TAG = "LanguageServers"
         const val MAX_FAILURES = 3
+        /** Taplo can no longer read the online list of file descriptions, so the usual ones are named here. */
+        val TOML_SETTINGS = mapOf(
+            "evenBetterToml" to kotlinx.serialization.json.Json.parseToJsonElement(
+                """{"schema":{"enabled":true,"catalogs":[],"associations":{
+                    ".*Cargo\\.toml$":"https://www.schemastore.org/cargo.json",
+                    ".*pyproject\\.toml$":"https://www.schemastore.org/pyproject.json",
+                    ".*netlify\\.toml$":"https://www.schemastore.org/netlify.json"}}}"""
+            )
+        )
         val JSON_FILES = setOf("json", "jsonc")
         /** What may be in well-known files. The JSON server downloads these descriptions itself. */
         val JSON_SCHEMAS = listOf(

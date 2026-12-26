@@ -44,6 +44,7 @@ extern char **environ;
 #define TERMUX_USR_LEN (sizeof(TERMUX_USR) - 1)
 #define MAX_ARGS 4096
 #define MAX_ENVS 1024
+#define MAX_LIST_ARGS 256
 #define HEADER_MAX 256
 
 #if defined(__LP64__)
@@ -496,6 +497,36 @@ int execvpe(const char *file, char *const argv[], char *const envp[]) {
 }
 
 int execvp(const char *file, char *const argv[]) { return execvpe(file, argv, environ); }
+
+// Bionic's own execl family doesn't come back through execve() above. Perl starts every shell
+// command this way.
+#define COLLECT_ARGS(last)                                                   \
+    char *argv[MAX_LIST_ARGS + 1];                                           \
+    size_t n = 0;                                                            \
+    va_list ap;                                                              \
+    argv[n++] = (char *)(last);                                              \
+    va_start(ap, last);                                                      \
+    while (argv[n - 1] != NULL && n < MAX_LIST_ARGS) argv[n++] = va_arg(ap, char *); \
+    argv[n] = NULL
+
+int execl(const char *path, const char *arg, ...) {
+    COLLECT_ARGS(arg);
+    va_end(ap);
+    return execve(path, argv, environ);
+}
+
+int execlp(const char *file, const char *arg, ...) {
+    COLLECT_ARGS(arg);
+    va_end(ap);
+    return execvpe(file, argv, environ);
+}
+
+int execle(const char *path, const char *arg, ...) {
+    COLLECT_ARGS(arg);
+    char *const *envp = va_arg(ap, char *const *);
+    va_end(ap);
+    return execve(path, argv, envp);
+}
 
 int posix_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *fa,
                 const posix_spawnattr_t *attr, char *const argv[], char *const envp[]) {

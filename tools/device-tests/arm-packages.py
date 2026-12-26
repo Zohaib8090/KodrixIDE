@@ -1,8 +1,8 @@
 """Compiles and runs the same small programs on a real ARM processor.
 
 The emulator in CI is an x86_64 one, while phones are ARM. This takes the same packages as
-Marketplace and runs them in Termux's own container image on an ARM machine. It says that the
-packages work on ARM, not that Kodrix sets them up right: the emulator tests check that part.
+Marketplace and runs them in Termux's own container image on an ARM machine: once freely, and once
+with only the system calls Android allows an app. It says that the packages work on ARM, not that Kodrix sets them up right: the emulator tests check that part.
 
     arm-packages.py            all languages, one container each
 """
@@ -15,41 +15,75 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(__file__))
+import android_seccomp
 from language_cases import CASES
 
 SOURCE = "shared/src/androidMain/kotlin/com/kodrix/zohaib/runtime/BuiltinCatalog.kt"
 IMAGE = "termux/termux-docker:aarch64"
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROFILE = "/tmp/android-seccomp.json"
+
+
+def run(args, timeout=1500):
+    try:
+        p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        return p.stdout.decode(errors="replace")
+    except subprocess.TimeoutExpired as e:
+        return (e.stdout or b"").decode(errors="replace") + "(stopped, it took too long)"
+
+
+def quoted(command):
+    return json.dumps(command).replace("$", chr(92) + "$")
 
 
 def check(tool, entry, extra):
-    version = entry["versions"][0]
-    packages = version["packages"] + extra
+    case = CASES[tool]
+    server = entry.get("lsp") or {}
+    here = server.get("command", ["%node%"])[0].startswith("%install%")
+    packages = entry["versions"][0]["packages"] + extra + (server.get("packages", []) if here else [])
     env = " ".join(f'{k}="{v}"' for k, v in entry.get("env", {}).items() if "%install%" not in v)
     links = [b.split("=") for b in entry["binaries"] if "=" in b and "/" not in b]
+    tests = [(command, expected) for command, expected in case.get("run", [])]
+    texts = {**case["files"], **case.get("more", {})}
+    if here:
+        command = " ".join(server["command"]).replace("%install%", "$PREFIX")
+        for path, expected in case.get("suggest", []):
+            language = entry["languages"].get(path.rsplit(".", 1)[-1], tool)
+            tests.append((f"python3 /tools/lsp_probe.py {path} {len(texts[path].partition('¦')[0])} {language} '{expected}' {command}", "SUGGESTED"))
+    name = f"kodrix-{tool}"
     with tempfile.TemporaryDirectory() as folder:
-        for path, text in CASES[tool]["files"].items():
+        for path, text in texts.items():
             os.makedirs(os.path.dirname(f"{folder}/{path}") or folder, exist_ok=True)
             with open(f"{folder}/{path}", "w") as f:
-                f.write(text)
+                f.write(text.replace("¦", ""))
         os.chmod(folder, 0o755)
-        steps = [f"export TERMUX_PKG_NO_MIRROR_SELECT=1; for i in 1 2 3; do yes | pkg upgrade -y >/dev/null 2>&1 && break; sleep 20; done; yes | pkg install -y {' '.join(packages + ['ca-certificates', 'pkg-config'])} >/dev/null 2>$HOME/err || {{ tail -5 $HOME/err; exit 9; }}",
-                 "mkdir -p $HOME/tmp && cp -r /work $HOME/work && cd $HOME/work"]
-        # Part of every phone, but not of the container.
-        steps.append("command -v getprop >/dev/null || { printf '#!/system/bin/sh\\necho 30\\n' > $PREFIX/bin/getprop; chmod 755 $PREFIX/bin/getprop; }")
-        steps += [f"ln -sf $PREFIX/bin/{b} $PREFIX/bin/{a}" for a, b in links]
-        steps += [f"echo '=== {i}'; {env} sh -c {json.dumps(c).replace('$', chr(92) + '$')} 2>&1" for i, (c, _) in enumerate(CASES[tool].get("run", []))]
-        try:
-            p = subprocess.run(["docker", "run", "--rm", "--security-opt", "seccomp=unconfined", "-v", f"{folder}:/work:ro", IMAGE, "bash", "-lc", "\n".join(steps)],
-                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1200)
-            out = p.stdout.decode(errors="replace")
-        except subprocess.TimeoutExpired as e:
-            out = (e.stdout or b"").decode(errors="replace") + "(stopped after 20 minutes)"
-    parts = re.split(r"=== \d+\n", out)[1:]
+        # One place for the packages: a mirror picked at random can be slow or refuse.
+        setup = ["echo 'deb https://packages.termux.dev/apt/termux-main stable main' > $PREFIX/etc/apt/sources.list",
+                 "export DEBIAN_FRONTEND=noninteractive",
+                 "for i in 1 2 3; do apt-get update && apt-get -y -o Dpkg::Options::=--force-confnew dist-upgrade && break; sleep 15; done >$HOME/log 2>&1",
+                 f"apt-get install -y {' '.join(packages + ['ca-certificates', 'python'])} >>$HOME/log 2>&1 || {{ tail -5 $HOME/log; exit 9; }}",
+                 # Part of every phone, but not of the container.
+                 "command -v getprop >/dev/null || { printf '#!/system/bin/sh\\necho 30\\n' > $PREFIX/bin/getprop; chmod 755 $PREFIX/bin/getprop; }",
+                 "mkdir -p $HOME/tmp && cp -r /work $HOME/work"]
+        setup += [f"ln -sf $PREFIX/bin/{b} $PREFIX/bin/{a}" for a, b in links]
+        programs = ["cd $HOME/work"] + [f"echo '=== {i}'; {env} sh -c {quoted(c)} 2>&1" for i, (c, _) in enumerate(tests)]
+        mounts = ["-v", f"{folder}:/work:ro", "-v", f"{HERE}:/tools:ro"]
+        # First without the filter, so that programs can download what they need, then as an app.
+        first = run(["docker", "run", "--name", name, "--security-opt", "seccomp=unconfined", *mounts, IMAGE, "bash", "-lc", "\n".join(setup + programs)])
+        run(["docker", "commit", name, name])
+        second = run(["docker", "run", "--rm", "--user", "1000:1000", "--security-opt", f"seccomp={PROFILE}", "--security-opt", "no-new-privileges",
+                      *mounts, "--entrypoint", "/data/data/com.termux/files/usr/bin/bash", name, "-lc", "\n".join(programs)])
+        run(["docker", "rm", "-f", name])
+        run(["docker", "rmi", "-f", name])
     lines = []
-    for i, (command, expected) in enumerate(CASES[tool].get("run", [])):
-        answer = parts[i] if i < len(parts) else out
-        ok = i < len(parts) and expected in answer
-        lines.append(("PASS  " if ok else "FAIL  ") + f"{tool}: {command.split(' && ')[0]}" + ("" if ok else f"  ({answer.strip()[-400:]})"))
+    for where, out in (("", first), (", as an app", second)):
+        parts = re.split(r"=== \d+\n", out)[1:]
+        for i, (command, expected) in enumerate(tests):
+            answer = parts[i] if i < len(parts) else out
+            ok = i < len(parts) and expected in answer
+            title = f"suggest {expected and command.split(chr(39))[1]}" if "lsp_probe" in command else command.split(" && ")[0]
+            lines.append(("PASS  " if ok else "FAIL  ") + f"{tool}: {title}{where}" + ("" if ok else f"  ({answer.strip()[-400:]})"))
+    print("\n".join(lines), flush=True)
     return "\n".join(lines)
 
 
@@ -58,9 +92,10 @@ def main():
     tools = json.loads(source.split('"""')[1])
     extra = {k: re.findall(r'"([^"]+)"', v) for k, v in re.findall(r'"(\w+)" to listOf\(([^)]*)\)', source)}
     subprocess.run(["docker", "pull", "-q", IMAGE], check=True)
+    with open(PROFILE, "w") as f:
+        json.dump(android_seccomp.profile(), f)
     with ThreadPoolExecutor(2) as pool:
-        results = list(pool.map(lambda t: check(t, tools[t], extra.get(t, [])), [t for t in CASES if t in tools and CASES[t].get("run")]))
-    print("\n".join(results))
+        results = list(pool.map(lambda t: check(t, tools[t], extra.get(t, [])), [t for t in CASES if t in tools and (CASES[t].get("run") or CASES[t].get("suggest"))]))
     return 1 if any(line.startswith("FAIL") for r in results for line in r.splitlines()) else 0
 
 

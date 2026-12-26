@@ -175,7 +175,9 @@ def main():
         adb("push", "/tmp/kodrix-web", "/data/local/tmp/kodrix-file", timeout=120, check=True)
         sh(f"cat /data/local/tmp/kodrix-file | run-as {PKG} sh -c 'cat > {root}/{name}'")
     if "pack" in case:
-        r.step("get a library", lambda: program(f"{{ {case['pack']}; }} && echo PACKED", "PACKED"))
+        # A second try, because a download can fail for reasons of its own.
+        pack = f"{{ {case['pack']}; }}"
+        r.step("get a library", lambda: program(f"{{ {pack} || {{ sleep 20; {pack}; }}; }} && echo PACKED", "PACKED"))
     if "library" in case:
         r.step("use a library", lambda: program(*case["library"]))
     if "commands" in case:

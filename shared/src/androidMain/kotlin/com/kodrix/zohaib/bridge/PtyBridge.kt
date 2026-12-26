@@ -750,7 +750,7 @@ class PtyBridge {
             chmod 755 "$usrBinDir/sh"
 
             export PATH="$usrBinDir:${'$'}PATH"
-            export LD_LIBRARY_PATH="$libLinksDir:$filesDir/usr/swift-libs"
+            export LD_LIBRARY_PATH="$filesDir/usr/program-libs:$libLinksDir"
             export SHELL="$usrBinDir/sh"
             export NPM_CONFIG_SHELL="$usrBinDir/sh"
 

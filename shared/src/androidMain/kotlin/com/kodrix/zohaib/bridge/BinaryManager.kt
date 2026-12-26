@@ -327,6 +327,7 @@ class BinaryManager(private val context: Context) {
             ensureClangConfig(installDir)
             ensureSwiftLibs(installDir)
             ensureCertificates(installDir)
+            shareProgramLibs(installDir)
             // Programs built for Termux want its tmp folder, which here is this one.
             File(installDir, "tmp").mkdirs()
             val manifest = RuntimeManifest.readFrom(installDir)
@@ -444,12 +445,30 @@ class BinaryManager(private val context: Context) {
                     android.system.Os.symlink(f.absolutePath, link.absolutePath)
                 }
             }
-            // Programs that swiftc builds look for these too; the terminal has this folder on its library path.
-            val shared = File(filesDir, "usr/swift-libs")
-            java.nio.file.Files.deleteIfExists(shared.toPath())
-            android.system.Os.symlink(dst.absolutePath, shared.absolutePath)
         } catch (e: Exception) {
             Log.w(TAG, "Could not set up the Swift libraries in ${installDir.name}: ${e.message}")
+        }
+    }
+
+    /**
+     * What someone compiles here also needs its libraries when it runs. The terminal has
+     * usr/program-libs first on its library path, so a C++ program finds the libc++ it was
+     * compiled against and not the app's older one, and a Swift program finds Swift's runtime.
+     */
+    private fun shareProgramLibs(installDir: File) {
+        if (!File(installDir, "bin/clang").exists()) return
+        val libs = File(installDir, ".swiftlibs").listFiles().orEmpty().filter { it.name != "libc++_shared.so" } +
+            File(installDir, "lib/libc++_shared.so")
+        try {
+            val dir = File(filesDir, "usr/program-libs").apply { mkdirs() }
+            for (lib in libs) {
+                if (!lib.exists()) continue
+                val link = File(dir, lib.name)
+                java.nio.file.Files.deleteIfExists(link.toPath())
+                android.system.Os.symlink(lib.absolutePath, link.absolutePath)
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not share the libraries of ${installDir.name}: ${e.message}")
         }
     }
 
@@ -1118,6 +1137,7 @@ class BinaryManager(private val context: Context) {
                 ensureClangConfig(destDir)
                 ensureSwiftLibs(destDir)
                 ensureCertificates(destDir)
+                shareProgramLibs(destDir)
                 File(destDir, "tmp").mkdirs()
                 return@withContext pkgs.map { "${it.name}=${it.version}" } to rootBinaries
             } catch (e: Exception) {

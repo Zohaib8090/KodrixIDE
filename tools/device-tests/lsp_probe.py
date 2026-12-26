@@ -56,6 +56,8 @@ if not ask(1, "initialize", {"processId": os.getpid(), "rootUri": root, "workspa
                              "capabilities": {"textDocument": {"completion": completion}}}, 60):
     sys.exit(f"the server did not start (exit code {server.poll()})")
 send({"method": "initialized", "params": {}})
+for method, params in json.loads(os.environ.get("LSP_AFTERWARDS", "[]")):
+    send({"method": method, "params": params})
 send({"method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": text}}})
 place = {"line": before.count("\n"), "character": len(before) - before.rfind("\n") - 1}
 labels = []
